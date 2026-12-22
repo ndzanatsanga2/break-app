@@ -1,8 +1,8 @@
 // L'application s'ouvre depuis le téléphone, sans attendre le réseau ; la nouvelle version s'installe en arrière-plan.
 // VERSION est l'empreinte des fichiers : lancer tools/version.sh avant chaque mise en ligne.
-const VERSION = '9fcdcab603a3';
+const VERSION = '45eba8712921';
 const CACHE = 'break-app-' + VERSION, EXTRA = 'break-extra';
-const FILES = {"/": "8b3fece1c0c3c0d3", "/boot.js": "6d708c3ce78d9b3f", "/themes.css": "16987628e6e756ee", "/themes.js": "333e8c7a4628002a", "/style.css": "4e88483edd748d87", "/icons.js": "60336dbd74fd422b", "/config.js": "82686d02f76a414f", "/app.js": "269b3130a828c66b", "/emoji.json": "2e61cab76784a840", "/vendor/supabase-2.121.0.js": "4ec3b7e87b1e41c3", "/manifest.webmanifest": "c2d2a40553623f6f", "/icons/icon.svg": "65f2f261258ade76", "/icons/bulle.svg": "03b0b6ad7adbdb8e", "/icons/icon-192.png": "83b3cb5910593220", "/icons/badge-96.png": "33cb36900e4ce2ce", "/fonts/figtree-latin-wght-normal.woff2": "4ba7d3d096695818", "/fonts/unbounded-latin-wght-normal.woff2": "22f9b928aa3928a8", "/img/accueil-m.webp": "ec74e41b1a5f4eff", "/img/amis.webp": "9bf6853b09b4c0cd", "/img/appel.webp": "2e9ae6b09825906b", "/img/canal.webp": "cc260ecddb90c998", "/img/statut.webp": "e52fb1cd4b203acf", "/img/contacts.webp": "3566033455a76ce0", "/img/profil.webp": "51a2cf5c29489b29"}; // empreinte de chaque fichier nécessaire à l'ouverture
+const FILES = {"/": "8b3fece1c0c3c0d3", "/boot.js": "6d708c3ce78d9b3f", "/themes.css": "16987628e6e756ee", "/themes.js": "333e8c7a4628002a", "/style.css": "4e88483edd748d87", "/icons.js": "60336dbd74fd422b", "/config.js": "82686d02f76a414f", "/app.js": "fc0e796f0d0e4dc4", "/emoji.json": "2e61cab76784a840", "/vendor/supabase-2.121.0.js": "4ec3b7e87b1e41c3", "/manifest.webmanifest": "c2d2a40553623f6f", "/icons/icon.svg": "65f2f261258ade76", "/icons/bulle.svg": "03b0b6ad7adbdb8e", "/icons/icon-192.png": "83b3cb5910593220", "/icons/badge-96.png": "33cb36900e4ce2ce", "/fonts/figtree-latin-wght-normal.woff2": "4ba7d3d096695818", "/fonts/unbounded-latin-wght-normal.woff2": "22f9b928aa3928a8", "/img/accueil-m.webp": "ec74e41b1a5f4eff", "/img/amis.webp": "9bf6853b09b4c0cd", "/img/appel.webp": "2e9ae6b09825906b", "/img/canal.webp": "cc260ecddb90c998", "/img/statut.webp": "e52fb1cd4b203acf", "/img/contacts.webp": "3566033455a76ce0", "/img/profil.webp": "51a2cf5c29489b29"}; // empreinte de chaque fichier nécessaire à l'ouverture
 const SHELL = Object.keys(FILES);
 self.addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(CACHE); // tout ou rien : jamais un mélange de deux versions
@@ -20,7 +20,7 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
 const net = (req, ms) => new Promise((ok, no) => { const t = setTimeout(() => no(Error('lent')), ms); fetch(req).then(r => { clearTimeout(t); ok(r); }, e => { clearTimeout(t); no(e); }); });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname === '/sw.js') return;
+  if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname === '/sw.js' || u.pathname.startsWith('/envoi/')) return;
   e.respondWith((async () => {
     // « / » même avec des paramètres (retour de Google, liens) : la page les lit elle-même.
     const mine = SHELL.includes(u.pathname) && await caches.match(u.pathname, { cacheName: CACHE }).catch(() => null); if (mine) return mine;
@@ -54,3 +54,28 @@ self.addEventListener('notificationclick', e => { const n = e.notification, text
   const url = (n.data?.url || '/') + (e.action === 'accept' ? '&ok=1' : ''), l = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }), c = l.find(x => new URL(x.url).pathname === '/');
   if (c) { try { await c.focus(); c.postMessage({ open: url }); return; } catch {} } await self.clients.openWindow(url);
 })()); });
+
+// Fin d'un envoi confié au téléphone : on assemble le fichier et on publie le message, même application fermée.
+const base = () => new Promise((ok, no) => { const q = indexedDB.open('break', 1); q.onupgradeneeded = () => { q.result.createObjectStore('jobs', { keyPath: 'id' }); q.result.createObjectStore('files', { keyPath: 'id' }); }; q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
+const tx = async (s, mode, f) => { const d = await base(); try { return await new Promise((ok, no) => { const t = d.transaction(s, mode), q = f(t.objectStore(s)); t.oncomplete = () => ok(q && q.result); t.onerror = t.onabort = () => no(t.error); }); } finally { d.close(); } };
+const tell = async (envoi, ok) => (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).forEach(c => c.postMessage({ envoi, ok }));
+async function gather(reg, id) {
+  const j = await tx('jobs', 'readonly', o => o.get(id)); if (!j) return null; j.st.tags ||= [];
+  for (const r of await reg.matchAll()) try { const a = await r.responseReady, n = Number(new URL(r.request.url).searchParams.get('partNumber')), t = a.headers.get('etag'); if (a.ok && t && n) j.st.tags[n - 1] = t; } catch {}
+  j.bg = false; await tx('jobs', 'readwrite', o => o.put(j)); return j;
+}
+async function giveUp(id, j) {
+  await tell(id, false); const seen = (await self.clients.matchAll({ type: 'window' })).some(c => c.visibilityState === 'visible');
+  if (j && !seen && self.Notification && Notification.permission === 'granted') await self.registration.showNotification('Envoi interrompu', { body: 'Ouvrez Break pour le reprendre.', tag: 'envoi', icon: '/icons/icon-192.png', badge: '/icons/badge-96.png', data: { url: j.to.k === 'chat' ? '/?m=' + j.to.id : '/' } });
+}
+self.addEventListener('backgroundfetchsuccess', e => e.waitUntil((async () => {
+  const id = e.registration.id.replace('envoi-', ''), j = await gather(e.registration, id); if (!j) return;
+  for (let k = 0; k < 5; k++) try {
+    const r = await fetch('https://ocqsblbvbaaxxorghhtp.supabase.co/functions/v1/fichiers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'finish', ticket: j.ticket, uploadId: j.st.up.uploadId, etags: j.st.tags, kind: j.to.k, row: j.row }) });
+    if (r.ok) { await tx('jobs', 'readwrite', o => o.delete(id)); await tx('files', 'readwrite', o => o.delete(id)); try { await e.updateUI({ title: 'Envoi terminé' }); } catch {} return void await tell(id, true); }
+    if (r.status < 500) break;
+  } catch { await new Promise(ok => setTimeout(ok, 1500 * 2 ** k)); }
+  await giveUp(id, j);
+})()));
+for (const x of ['backgroundfetchfail', 'backgroundfetchabort']) self.addEventListener(x, e => e.waitUntil((async () => { const id = e.registration.id.replace('envoi-', ''); await giveUp(id, await gather(e.registration, id)); })()));
+self.addEventListener('backgroundfetchclick', e => e.waitUntil((async () => { const j = await tx('jobs', 'readonly', o => o.get(e.registration.id.replace('envoi-', ''))).catch(() => null), c = (await self.clients.matchAll({ type: 'window' }))[0]; const url = j && j.to.k === 'chat' ? '/?m=' + j.to.id : '/'; if (c) { await c.focus(); c.postMessage({ open: url }); } else await self.clients.openWindow(url); })()));

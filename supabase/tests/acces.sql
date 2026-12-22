@@ -292,3 +292,13 @@ insert into public.statuses (user_id, body, font) values (:A, 'Joli', 'caveat');
 select public.start_call(:'conv', true) as cz \gset
 reset role; set role service_role; select public.decline_push(:C, :'cz'); select public.decline_push(:B, :'cz');
 reset role; select pg_temp.ok((select ended_at is not null from public.calls where id = :'cz') and (select count(*) = 0 from public.call_people where call_id = :'cz' and user_id = :C), 'B refuse l’appel depuis la notification');
+-- Envoi terminé en arrière-plan
+reset role; set role authenticated; select set_config('test.uid', :A, false);
+select pg_temp.refuse(format('select public.finish_upload(%L, ''chat'', ''x'', ''{}'')', :B), 'terminer un envoi à la place d’un autre');
+reset role; set role service_role;
+select :'conv' || '/' || :A || '/eeeeeeee-0000-4000-8000-0000000000bb.mp4' as bg \gset
+select jsonb_build_object('id', 'eeeeeeee-0000-4000-8000-0000000000bb', 'file_path', :'bg', 'file_name', 'film.mp4', 'file_type', 'video/mp4', 'file_size', 9, 'sender_id', :B, 'created_at', '2000-01-01') as bgr \gset
+select public.finish_upload(:A, 'chat', :'bg', :'bgr'); select public.finish_upload(:A, 'chat', :'bg', :'bgr');
+select pg_temp.refuse(format('select public.finish_upload(%L, ''chat'', %L, %L)', :B, :'bg', :'bgr'), 'ticket d’un autre');
+select pg_temp.refuse(format('select public.finish_upload(%L, ''chan'', %L, %L)', :A, :'bg', :'bgr'), 'détourner un envoi vers un canal');
+reset role; select pg_temp.ok((select count(*) = 1 from public.messages where file_path = :'bg' and sender_id = :A and created_at > now() - interval '1 hour'), 'envoi terminé une seule fois, au bon nom et à la bonne date');

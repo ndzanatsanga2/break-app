@@ -87,7 +87,7 @@ async function signedIn(uid) {
 }
 async function enter() {
   $('#auth').hidden = true; $('#app').hidden = false; draw();
-  await refresh(); listen(); invite(); syncPush(); loadMe(); googleBack();
+  await refresh(); listen(); invite(); syncPush(); loadMe(); googleBack(); restoreJobs();
   // Le module d'appel est chargé d'avance : décrocher devient immédiat.
   setTimeout(() => { if (!navigator.connection?.saveData) livekit().catch(() => {}); }, 2500);
 }
@@ -273,6 +273,7 @@ async function deliver(m) {
   m.pending = true; m.failed = false; if (S.chat === m.conversation_id) log();
   const { error } = await sb.from('messages').insert({ id: m.id, conversation_id: m.conversation_id, sender_id: m.sender_id, body: m.body, reply_to: m.reply_to, ...(m.file_path ? Object.fromEntries(FILE.map(k => [k, m[k]])) : {}) });
   if (error && error.code !== '23505') { m.pending = false; m.failed = true; if (S.chat === m.conversation_id) log(); if (error.code === '42501') toast(conv(m.conversation_id)?.kind === 'direct' ? 'Cette personne ne reçoit pas vos messages' : 'Envoi refusé'); return; }
+  if (m.job) dropJob(m.id);
   try { merge(m.conversation_id, await run(sb.from('messages').select(MSG).eq('id', m.id))); } catch { m.pending = false; }
   if (S.chat === m.conversation_id) log(); soonRefresh();
 }
@@ -315,7 +316,7 @@ function media(m) {
   if (m.file_wave) return voiceHTML(m) + up;
   return `<button class="doc" data-a="download" data-v="${m.id}" ${up ? 'disabled' : ''}><span class="play">${I('file')}</span><span class="grow"><b class="cut" style="display:block">${esc(m.file_name)}</b><span class="s">${size(m.file_size)}</span></span></button>${up}`;
 }
-const barHTML = m => `<div class="track"><i style="width:${m.p || 0}%"></i></div><div class="row s"><span class="grow" role="status">${m.failed ? 'Envoi interrompu' : m.paused ? 'En pause' : Math.floor(m.p || 0) + ' %'}</span>${m.failed ? '' : ib(m.paused ? 'play' : 'pause', 'pause', m.paused ? 'Reprendre' : 'Mettre en pause', m.id)}${ib('x', 'cancel', 'Annuler l’envoi', m.id)}</div>`;
+const barHTML = m => `<div class="track"><i style="width:${m.p || 0}%"></i></div><div class="row s"><span class="grow" role="status">${m.bg ? Math.floor(m.p || 0) + ' %, continue même Break fermé' : m.failed ? 'Envoi interrompu' : m.paused ? 'En pause' : Math.floor(m.p || 0) + ' %'}</span>${m.failed || m.bg ? '' : ib(m.paused ? 'play' : 'pause', 'pause', m.paused ? 'Reprendre' : 'Mettre en pause', m.id)}${ib('x', 'cancel', 'Annuler l’envoi', m.id)}</div>`;
 const bar = m => { const o = document.getElementById('up-' + m.id); if (o) o.innerHTML = barHTML(m); };
 // Gros fichiers : la fonction « fichiers » délivre des adresses temporaires, le navigateur envoie droit vers R2.
 async function r2(action, body) {
@@ -324,8 +325,9 @@ async function r2(action, body) {
   throw st >= 400 && st < 500 && msg ? { code: '22023', message: msg, status: st } : { message: st ? 'serveur' : 'fetch', status: st };
 }
 // Envoi par morceaux de 8 Mo : une coupure ne fait perdre que les morceaux en cours, la pause garde le reste.
-function sender(m, x, on) {
-  const path = m.file_path, total = x.blob.size; let turn = 0, live = new Map(), up = null, tags = [], urls2 = {}, thumbed = !x.thumb, opened = false;
+function sender(m, x, on, seed = {}) {
+  const path = m.file_path, total = x.blob.size; let turn = 0, live = new Map(), up = seed.up || null, tags = seed.tags || [], urls2 = {}, thumbed = !x.thumb || !!seed.thumbed, opened = !!seed.up;
+  const save = () => on.save?.({ up, tags: [...tags], thumbed });
   const sent = () => { let n = 0; tags.forEach((t, i) => { if (t && up) n += Math.min(up.part, total - i * up.part); }); live.forEach(v => { n += v; }); on.progress(Math.min(99.9, n / total * 100)); };
   const put = (url, blob, type, count = true) => new Promise((ok, no) => {
     const q = new XMLHttpRequest(); let dog; const alive = () => { clearTimeout(dog); dog = setTimeout(() => q.abort(), 60e3); };
@@ -344,25 +346,25 @@ function sender(m, x, on) {
   const start = () => r2('start', { path, size: total, type: m.file_type, thumb: thumbed ? undefined : x.thumb.size, uploadId: up?.uploadId });
   async function go(me) {
     const first = await retry(me, async () => { const d = await start(); opened = true; return d; }); if (me !== turn) { if (first.uploadId && !up) up = first; throw { stop: true }; }
-    if (!up && first.uploadId) up = first;
-    if (!thumbed) await retry(me, async () => { await put((await start()).thumb, x.thumb, 'image/jpeg', false); thumbed = true; });
+    if (!up && first.uploadId) up = first; save();
+    if (!thumbed) await retry(me, async () => { await put((await start()).thumb, x.thumb, 'image/jpeg', false); thumbed = true; save(); });
     if (!up) { let url = first.url; return retry(me, async () => { const u = url || (await start()).url; url = null; await put(u, x.blob, m.file_type); }); }
     const n = Math.ceil(total / up.part), busy = new Set();
     let ask = null; // une seule demande d'adresses à la fois
     const url = async i => { while (!urls2[i]) { ask ||= r2('parts', { path, uploadId: up.uploadId, from: i }).then(d => d.urls.forEach((u, k) => { urls2[i + k] = u; })).finally(() => { ask = null; }); await ask; } return urls2[i]; };
     const work = async () => { for (let i = 0; i < n; i++) { if (tags[i] || busy.has(i)) continue; busy.add(i);
       const t = await retry(me, async () => { const u = await url(i); try { return await put(u, x.blob.slice(i * up.part, Math.min(total, (i + 1) * up.part))); } catch (e) { if (e.status) delete urls2[i]; throw e; } });
-      if (!t) throw { code: '22023', message: 'Le stockage refuse l’envoi, prévenez l’administrateur' }; tags[i] = t; sent(); } };
+      if (!t) throw { code: '22023', message: 'Le stockage refuse l’envoi, prévenez l’administrateur' }; tags[i] = t; sent(); save(); } };
     await Promise.all([work(), work(), work()]);
     await retry(me, () => r2('complete', { path, uploadId: up.uploadId, etags: tags }));
   }
   const halt = () => { turn++; [...live.keys()].forEach(q => q.abort()); };
-  return { stop: halt, start() { halt(); const me = turn; go(me).then(() => me === turn && on.done(), e => { if (e.stop || me !== turn) return; halt(); on.fail(e); }); },
+  return { stop: halt, state: () => ({ up, tags: [...tags], thumbed }), start() { halt(); const me = turn; go(me).then(() => me === turn && on.done(), e => { if (e.stop || me !== turn) return; halt(); on.fail(e); }); },
     drop() { if (opened) nap(300).then(() => r2('remove', { path, uploadId: up?.uploadId })).catch(() => {}); } };
 }
 // Garde l'écran allumé pendant un envoi, sinon le téléphone le suspend.
 let lock = null;
-async function awake() { const busy = [...ups.values()].some(m => m.pending) || !!call; try { if (busy && !lock && !document.hidden) { lock = await navigator.wakeLock.request('screen'); lock.onrelease = () => { lock = null; }; } else if (!busy && lock) await lock.release(); } catch {} }
+async function awake() { const busy = [...ups.values()].some(m => m.pending && !m.bg) || !!call; try { if (busy && !lock && !document.hidden) { lock = await navigator.wakeLock.request('screen'); lock.onrelease = () => { lock = null; }; } else if (!busy && lock) await lock.release(); } catch {} }
 document.addEventListener('visibilitychange', awake);
 // Photo : réduite et réenregistrée, ce qui retire aussi le lieu de prise de vue. Vidéo : une image d'aperçu.
 const toBlob = (src, w, h, max) => new Promise((ok, no) => { const k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(src, 0, 0, c.width, c.height); c.toBlob(b => b ? ok({ b, w: c.width, h: c.height }) : no(Error('image')), 'image/jpeg', .85); });
@@ -410,25 +412,70 @@ async function publish(m) {
   const st = m.to.k === 'status', row = { id: m.id, body: m.body || null, ...(m.file_path ? Object.fromEntries(FILE.slice(0, 6).map(k => [k, m[k]])) : {}), ...(st ? { user_id: S.me.id, bg: m.bg || null, font: m.font || null } : { channel_id: m.to.id }) };
   const { error } = await sb.from(st ? 'statuses' : 'posts').insert(row);
   if (error && error.code !== '23505') { m.pending = false; m.failed = true; toast(explain(error)); return repaint(m); }
-  wait.delete(m.id); if (st) { toast('Statut publié'); await loadSts(); } else { await loadPosts(m.to.id); loadChans(); }
+  if (m.job) dropJob(m.id); wait.delete(m.id); if (st) { toast('Statut publié'); await loadSts(); } else { await loadPosts(m.to.id); loadChans(); }
 }
 const waiting = (k, id) => [...wait.values()].filter(m => m.to.k === k && m.to.id === id).map(m => `<div class="card"><div class="row">${urls.get(shown(m))?.url ? `<img class="mini2" src="${esc(urls.get(shown(m)).url)}" alt="">` : `<span class="ib">${I('file')}</span>`}<b class="grow cut">${esc(m.body || m.file_name || 'Publication')}</b></div>${m.job && !m.sent ? `<div class="up" id="up-${m.id}">${barHTML(m)}</div>` : m.pending ? '<p class="s mut">Publication…</p>' : ''}${m.failed ? `<div class="row"><button class="miss grow" data-a="resend" data-v="${m.id}">Non publié, réessayer</button>${m.sent || !m.job ? ib('x', 'cancel', 'Abandonner', m.id) : ''}</div>` : ''}</div>`).join('');
 function upload(m) {
-  m.pending = true; m.failed = m.paused = false; ups.set(m.id, m); repaint(m); m.job.start(); awake();
+  if (m.bg) return; m.pending = true; m.failed = m.paused = false; ups.set(m.id, m); repaint(m); m.job.start(); awake();
 }
-function prepare(x, body, reply) {
-  const id = crypto.randomUUID(), ext = x.name.match(/\.([a-z0-9]{1,8})$/i)?.[1].toLowerCase(), to = chosen.to, path = `${to.id}/${S.me.id}/${id}${ext ? '.' + ext : ''}`;
-  const m = { id, to, conversation_id: to.k === 'chat' ? to.id : undefined, sender_id: S.me.id, body, reply_to: reply, created_at: new Date().toISOString(), reactions: [], file_path: path, file_name: shortName(x.name), file_type: x.type, file_size: x.blob.size, file_w: x.w || null, file_h: x.h || null, file_r2: true, file_ms: x.ms || null, file_wave: x.wave || null, p: 0 };
+/* Envois qui survivent à la fermeture de Break. Le fichier et l'avancement sont gardés sur l'appareil. */
+const DB = {
+  db: null, open() { return this.db ||= new Promise((ok, no) => { const q = indexedDB.open('break', 1); q.onupgradeneeded = () => { q.result.createObjectStore('jobs', { keyPath: 'id' }); q.result.createObjectStore('files', { keyPath: 'id' }); }; q.onsuccess = () => ok(q.result); q.onerror = () => { this.db = null; no(q.error); }; }); },
+  async do(store, mode, f) { const d = await this.open(); return new Promise((ok, no) => { const t = d.transaction(store, mode), q = f(t.objectStore(store)); t.oncomplete = () => ok(q?.result); t.onerror = t.onabort = () => no(t.error); }); },
+  put(s, v) { return this.do(s, 'readwrite', o => o.put(v)); }, get(s, k) { return this.do(s, 'readonly', o => o.get(k)); }, all(s) { return this.do(s, 'readonly', o => o.getAll()); }, del(s, k) { return this.do(s, 'readwrite', o => o.delete(k)); }, clear(s) { return this.do(s, 'readwrite', o => o.clear()); },
+};
+const PIECE = 8 * 1024 * 1024;
+const jobOf = m => ({ id: m.id, me: S.me?.id, to: m.to, at: m.created_at, row: { id: m.id, body: m.body || null, reply_to: m.reply_to || null, ...Object.fromEntries(FILE.map(k => [k, m[k]])) }, st: m.st || {}, ticket: m.plan?.ticket || null, bg: !!m.bg });
+const keepJob = (m, st) => { m.st = st; if (st.up && canBg() && !m.plan && m.file_size > PIECE) plan(m); DB.get('jobs', m.id).then(j => j && DB.put('jobs', jobOf(m))).catch(() => {}); };
+const dropJob = id => { DB.del('jobs', id).catch(() => {}); DB.del('files', id).catch(() => {}); };
+// Android (Chrome) sait terminer un envoi sans l'application : on lui passe les morceaux restants quand on quitte Break.
+const canBg = () => 'BackgroundFetchManager' in window && !!navigator.serviceWorker?.controller && matchMedia('(hover:none)').matches;
+const plan = m => { m.plan = {}; r2('plan', { path: m.file_path, uploadId: m.st.up.uploadId }).then(d => { m.plan = d; keepJob(m, m.st); }).catch(() => { m.plan = null; }); };
+async function handOff(m) {
+  const st = m.job.state(), x = m.blob; if (m.bg || !m.pending || !st.up || !st.thumbed || !m.plan?.urls) return false; const n = Math.ceil(x.size / PIECE), left = []; for (let i = 0; i < n; i++) if (!st.tags[i]) left.push(i); if (!left.length) return false;
+  m.job.stop(); m.bg = true; m.st = st;
+  try {
+    await DB.put('jobs', jobOf(m)); const reg = await navigator.serviceWorker.ready;
+    const f = await reg.backgroundFetch.fetch('envoi-' + m.id, left.map(i => new Request(m.plan.urls[i].replace(/^https:\/\/[^/]+\/[^/]+\//, '/envoi/'), { method: 'PUT', body: x.slice(i * PIECE, Math.min(x.size, (i + 1) * PIECE)) })), { title: isVideo(m) ? 'Envoi d’une vidéo' : /^image/.test(m.file_type) ? 'Envoi d’une photo' : 'Envoi d’un fichier', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }], uploadTotal: left.reduce((t, i) => t + Math.min(PIECE, x.size - i * PIECE), 0) });
+    follow(m, f); repaint(m); return true;
+  } catch { m.bg = false; if (ups.has(m.id)) upload(m); return false; }
+}
+function follow(m, f) { const base = m.file_size - f.uploadTotal; f.onprogress = () => { m.p = Math.min(99.9, (base + f.uploaded) / m.file_size * 100); bar(m); }; m.fetch = f; m.p = Math.max(m.p || 0, (base + f.uploaded) / m.file_size * 100); }
+// Le service en arrière-plan prévient quand il a terminé, ou qu'il faut reprendre ici.
+async function bgDone(id, ok) {
+  const m = ups.get(id) || wait.get(id); if (!m) { if (ok) { catchUp(); } return; } m.bg = false; m.fetch = null; if (!ok) { const j = await DB.get('jobs', id).catch(() => null); if (j?.st) m.job = m.remake(j.st); return document.hidden ? void (m.failed = true) : upload(m); }
+  ups.delete(id); m.sent = true; awake(); if (wait.delete(id)) { m.to.k === 'status' ? await loadSts() : await loadPosts(m.to.id); return repaint(m); }
+  m.pending = false; try { merge(m.conversation_id, await run(sb.from('messages').select(MSG).eq('id', id))); } catch {} repaint(m); soonRefresh();
+}
+// À l'ouverture : reprend les envois restés en plan, sans rien demander.
+async function restoreJobs() {
+  let l; try { l = await DB.all('jobs'); } catch { return; } const reg = canBg() ? await navigator.serviceWorker.ready : null;
+  for (const j of l) {
+    if (j.me !== S.me?.id || ups.has(j.id) || wait.has(j.id)) continue; if (Date.now() - new Date(j.at) > 6 * 864e5) { dropJob(j.id); continue; } const f = await DB.get('files', j.id).catch(() => null); if (!f?.blob) { dropJob(j.id); continue; }
+    if (j.to.k === 'chat' && !conv(j.to.id)) { dropJob(j.id); continue; } const w = j.row, m = prepare({ name: w.file_name, type: w.file_type, blob: f.blob, thumb: f.thumb, w: w.file_w, h: w.file_h, ms: w.file_ms, wave: w.file_wave }, w.body, w.reply_to, j, j.st || {}); m.st = j.st; if (j.st?.up) m.p = Math.min(99, j.st.tags.filter(Boolean).length * PIECE / w.file_size * 100);
+    const b = j.bg && await reg?.backgroundFetch.get('envoi-' + j.id).catch(() => null); if (b && !b.result) { m.bg = m.pending = true; ups.set(m.id, m); follow(m, b); repaint(m); } else upload(m);
+  }
+}
+document.addEventListener('visibilitychange', async () => {
+  const l = [...ups.values()]; if (document.hidden) {
+    if (canBg()) l.forEach(handOff); else if (apple && installed() && pushed() && l.some(m => m.pending)) navigator.serviceWorker.ready.then(g => document.hidden && g.showNotification('Envoi en pause', { body: 'Rouvrez Break pour le terminer.', tag: 'envoi', icon: '/icons/icon-192.png', data: { url: '/' } })).catch(() => {});
+  } else { unnote('envoi'); l.forEach(m => { if (m.failed && !m.sent && !m.bg) upload(m); }); }
+});
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.envoi) bgDone(e.data.envoi, e.data.ok); });
+function prepare(x, body, reply, old, seed) {
+  const id = old?.id || crypto.randomUUID(), ext = x.name.match(/\.([a-z0-9]{1,8})$/i)?.[1].toLowerCase(), to = old?.to || chosen.to, path = old?.row.file_path || `${to.id}/${S.me.id}/${id}${ext ? '.' + ext : ''}`;
+  const m = { id, to, conversation_id: to.k === 'chat' ? to.id : undefined, sender_id: S.me.id, body, reply_to: reply, created_at: old?.at || new Date().toISOString(), reactions: [], file_path: path, file_name: shortName(x.name), file_type: x.type, file_size: x.blob.size, file_w: x.w || null, file_h: x.h || null, file_r2: true, file_ms: x.ms || null, file_wave: x.wave || null, p: 0 };
   local(path, x.blob); if (x.thumb) local(path + '.jpg', x.thumb);
-  m.job = sender(m, x, {
+  m.blob = x.blob; const events = {
     progress: p => { m.p = p; bar(m); },
     fail: e => { if (!ups.has(id)) return; m.pending = false; m.failed = true; if (e.code) toast(e.message); repaint(m); awake(); },
-    done: () => { if (!ups.delete(id)) return; m.sent = true; awake(); to.k === 'chat' ? deliver(m) : publish(m); } });
+    done: () => { if (!ups.delete(id)) return; m.sent = true; awake(); to.k === 'chat' ? deliver(m) : publish(m); }, save: st => keepJob(m, st) }; m.remake = st => sender(m, x, events, st); m.job = m.remake(seed);
+  if (!seed) DB.put('files', { id, blob: x.blob, thumb: x.thumb || null }).then(() => { return ups.has(id) || wait.has(id) || m.pending ? DB.put('jobs', jobOf(m)) : DB.del('files', id); }).catch(() => {});
   if (to.k !== 'chat') { wait.set(id, m); return m; }
   if (!S.msgs.has(m.conversation_id)) S.msgs.set(m.conversation_id, []);
   merge(m.conversation_id, [m]); return m;
 }
-addEventListener('beforeunload', e => { if ([...ups.values()].some(m => m.pending)) e.preventDefault(); });
+addEventListener('beforeunload', e => { if ([...ups.values()].some(m => m.pending && !m.bg)) e.preventDefault(); });
 addEventListener('paste', e => { const f = [...e.clipboardData?.files || []]; if (f.length && here() && !document.querySelector('dialog[open]')) { e.preventDefault(); choose(f, false); } });
 addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
 addEventListener('drop', e => { const f = [...e.dataTransfer?.files || []]; if (f.length) { e.preventDefault(); if (here() && !document.querySelector('dialog[open]')) choose(f, false); } });
@@ -1032,11 +1079,11 @@ const A = {
   copymsg(id) { const t = msgOf(id).body; $('#sheet').close(); copy(t, 'Texte copié'); },
   async del(id) { $('#sheet').close(); const m = msgOf(id); await drop(m); await run(sb.rpc('delete_message', { p_message: id })); },
   resend(id) { const w = wait.get(id), m = w || msgOf(id); return m.job && !m.sent ? upload(m) : w ? publish(m) : deliver(m); },
-  attach: () => sheet('Envoyer', `<div><button class="opt" data-a="photos">${I('image')}<span><b style="display:block">Photos et vidéos</b><span class="s mut">Photos allégées pour partir vite</span></span></button><button class="opt" data-a="files">${I('file')}<span><b style="display:block">Fichier</b><span class="s mut">Document, ou photo en qualité d’origine</span></span></button></div><p class="s mut">Jusqu’à ${size(MAX)} par fichier. Gardez Break ouvert pendant l’envoi.</p>`),
+  attach: () => sheet('Envoyer', `<div><button class="opt" data-a="photos">${I('image')}<span><b style="display:block">Photos et vidéos</b><span class="s mut">Photos allégées pour partir vite</span></span></button><button class="opt" data-a="files">${I('file')}<span><b style="display:block">Fichier</b><span class="s mut">Document, ou photo en qualité d’origine</span></span></button></div><p class="s mut">Jusqu’à ${size(MAX)} par fichier. ${canBg() ? 'L’envoi continue si vous quittez Break.' : apple ? 'Si vous quittez Break, l’envoi reprend à votre retour.' : 'Si Break se ferme, l’envoi reprend à la réouverture.'}</p>`),
   photos: () => pick('image/*,video/*', false), files: () => pick('', true),
   unpick(i) { chosen.list.splice(i, 1); chosen.list.length ? preview() : $('#sheet').close(); },
-  pause(id) { const m = ups.get(id); if (!m) return; m.paused ? upload(m) : (m.paused = true, m.pending = false, m.job.stop()); bar(m); },
-  cancel(id) { const m = ups.get(id) || wait.get(id); if (!m) return; ups.delete(id); if (m.job) { m.job.stop(); m.job.drop(); } if (wait.delete(id)) return repaint(m); S.msgs.set(m.conversation_id, S.msgs.get(m.conversation_id).filter(x => x !== m)); log(true); },
+  pause(id) { const m = ups.get(id); if (!m || m.bg) return; m.paused ? upload(m) : (m.paused = true, m.pending = false, m.job.stop()); bar(m); },
+  cancel(id) { const m = ups.get(id) || wait.get(id); if (!m) return; ups.delete(id); dropJob(id); m.fetch?.abort().catch(() => {}); if (m.job) { m.job.stop(); m.job.drop(); } if (wait.delete(id)) return repaint(m); S.msgs.set(m.conversation_id, S.msgs.get(m.conversation_id).filter(x => x !== m)); log(true); },
   async view(id) {
     const m = msgOf(id), v = /^video\//.test(m.file_type); $('#view').dataset.id = id;
     await sign([[m.file_path, m.file_r2]]); const u = urls.get(m.file_path)?.url; if (!u) return toast('Fichier indisponible, vérifiez votre réseau');
@@ -1048,7 +1095,7 @@ const A = {
   async download(id) { const m = msgOf(id), a = document.createElement('a'); $('#sheet').close(); a.href = m.file_r2 ? (await r2('get', { paths: [m.file_path], name: m.file_name })).urls[m.file_path] : (await run(box.createSignedUrl(m.file_path, 300, { download: m.file_name }))).signedUrl; a.rel = 'noopener'; a.click(); },
  copy: () => copy(`${location.origin}/?u=${S.me.handle}`, 'Lien d’invitation copié'),
   async doinstall() { const i = installer; installer = null; $('#sheet').close(); if (i) await i.prompt(); },
-  async logout() { await Promise.race([forgetPush(), nap(3000)]); await sb.auth.signOut({ scope: 'local' }); },
+  async logout() { [...ups.keys()].forEach(id => A.cancel(id)); await Promise.race([Promise.all([DB.clear('jobs'), DB.clear('files')]).catch(() => {}), nap(2000)]); await Promise.race([forgetPush(), nap(3000)]); await sb.auth.signOut({ scope: 'local' }); },
 };
 const REASONS = [['spam', 'Publicité ou spam'], ['harcelement', 'Harcèlement ou insultes'], ['violence', 'Violence ou menaces'], ['sexuel', 'Contenu sexuel non voulu'], ['mineur', 'Danger pour un mineur'], ['arnaque', 'Arnaque ou faux compte'], ['autre', 'Autre chose']];
 const F = {

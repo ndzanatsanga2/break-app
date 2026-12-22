@@ -25,9 +25,32 @@ async function call(method: string, path: string, q = '', init: { body?: string;
 async function erase(path: string) {
   for (const p of [path, path + '.jpg']) { const r = await call('DELETE', p); if (!r.ok && r.status !== 404) throw new Error('delete ' + r.status); }
 }
+const admin = () => createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
+// Assemble les morceaux. Une réponse perdue puis redemandée : le fichier est peut-être déjà là.
+async function assemble(path: string, id: string, tags: unknown, size: number) {
+  const count = Math.ceil(size / PART);
+  if (!Array.isArray(tags) || tags.length !== count || !tags.every(t => typeof t === 'string' && /^"?[\w-]{8,80}"?$/.test(t))) throw new Refus('Envoi incomplet');
+  const r = await call('POST', path, '?uploadId=' + id, { headers: { 'content-type': 'application/xml' }, body: '<CompleteMultipartUpload>' + tags.map((t, i) => `<Part><PartNumber>${i + 1}</PartNumber><ETag>"${t.replace(/"/g, '')}"</ETag></Part>`).join('') + '</CompleteMultipartUpload>' });
+  if (!r.ok || r.text.includes('<Error>')) { const h = await call('HEAD', path); if (!h.ok || h.size !== size) throw new Error('complete ' + r.status + ' ' + r.text.slice(0, 300)); }
+}
+// Ticket : permet au téléphone de terminer cet envoi précis, pendant deux jours, même application fermée.
+const enc = new TextEncoder();
+let key: CryptoKey | null = null;
+async function mac(text: string) {
+  if (!key) { const { data, error } = await admin().rpc('push_config').single(); if (error) throw error; key = await crypto.subtle.importKey('raw', enc.encode('envoi:' + (data as { hook: string }).hook), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']); }
+  return [...new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(text)))].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+async function finish(b: Record<string, unknown>) {
+  const [path, exp, sig] = String(b.ticket ?? '').split('|'), good = await mac(`${path}|${exp}|${b.uploadId}`); let d = good.length ^ (sig ?? '').length; for (let i = 0; i < good.length; i++) d |= good.charCodeAt(i) ^ ((sig ?? '').charCodeAt(i) || 0);
+  if (d || !PATH.test(path) || Number(exp) < Date.now() / 1000) throw new Refus('Envoi expiré', 403);
+  const user = path.split('/')[1], db = admin(), { data: size, error } = await db.rpc('upload_size', { p_user: user, p_path: path }); if (error) throw error; if (!size) throw new Refus('Envoi inconnu', 404);
+  await assemble(path, encodeURIComponent(String(b.uploadId)), b.etags, Number(size));
+  const { error: no } = await db.rpc('finish_upload', { p_user: user, p_kind: b.kind, p_path: path, p_row: b.row }); if (no) throw no.code === '22023' ? new Refus(no.message) : no;
+  return json({ ok: true });
+}
 // Ménage horaire. Sans connexion : la base seule décide de ce qui est périmé, l'appelant n'a aucun choix.
 async function sweep() {
-  const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
+  const db = admin();
   const { data, error } = await db.rpc('expired_files'); if (error) throw error;
   const done: string[] = [];
   for (const p of (data ?? []) as string[]) if (PATH.test(p)) try { await erase(p); done.push(p); } catch (e) { console.error('menage', (e as Error).message); }
@@ -40,6 +63,7 @@ Deno.serve(async req => {
   try {
     const b = await req.json();
     if (b.action === 'sweep') return await sweep();
+    if (b.action === 'finish') return await finish(b);
     const auth = req.headers.get('Authorization') ?? '';
     const db = createClient(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'), { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
     const { data: { user } } = await db.auth.getUser(auth.replace(/^Bearer /i, ''));
@@ -80,13 +104,11 @@ Deno.serve(async req => {
       const urls = []; for (let i = from; i < Math.min(count, from + 40); i++) urls.push(await presign('PUT', path, { partNumber: String(i + 1), uploadId: b.uploadId }, 3600, { 'content-length': String(Math.min(PART, size - i * PART)) }));
       return json({ urls });
     }
-    if (b.action === 'complete') {
-      const tags: string[] = b.etags; if (!Array.isArray(tags) || tags.length !== count || !tags.every(t => /^"?[\w-]{8,80}"?$/.test(t))) throw new Refus('Envoi incomplet');
-      const r = await call('POST', path, '?uploadId=' + uploadId(), { headers: { 'content-type': 'application/xml' }, body: '<CompleteMultipartUpload>' + tags.map((t, i) => `<Part><PartNumber>${i + 1}</PartNumber><ETag>"${t.replace(/"/g, '')}"</ETag></Part>`).join('') + '</CompleteMultipartUpload>' });
-      // Une réponse perdue puis redemandée : le fichier est peut-être déjà là.
-      if (!r.ok || r.text.includes('<Error>')) { const h = await call('HEAD', path); if (!h.ok || h.size !== size) throw new Error('complete ' + r.status + ' ' + r.text.slice(0, 300)); }
-      return json({ ok: true });
+    if (b.action === 'plan') {
+      uploadId(); const urls = await Promise.all(Array.from({ length: count }, (_, i) => presign('PUT', path, { partNumber: String(i + 1), uploadId: b.uploadId }, 86400, { 'content-length': String(Math.min(PART, size - i * PART)) })));
+      const t = `${path}|${Math.floor(Date.now() / 1000) + 172800}`; return json({ urls, ticket: `${t}|${await mac(`${t}|${b.uploadId}`)}` });
     }
+    if (b.action === 'complete') { await assemble(path, uploadId(), b.etags, size); return json({ ok: true }); }
     if (b.action === 'remove') {
       if (b.uploadId) await call('DELETE', path, '?uploadId=' + uploadId());
       await erase(path);
