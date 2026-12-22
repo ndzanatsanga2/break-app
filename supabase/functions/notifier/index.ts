@@ -18,19 +18,35 @@ async function load(): Promise<Config> {
   }
   return config = data as Config;
 }
+// Jeton glissé dans la notification chiffrée : autorise cet appareil à répondre dans cette discussion pendant 24 heures.
+const enc = new TextEncoder(), b64 = (b: ArrayBuffer | Uint8Array) => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const mac = async (hook: string, text: string) => b64(await crypto.subtle.sign('HMAC', await crypto.subtle.importKey('raw', enc.encode('reponse:' + hook), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']), enc.encode(text)));
+const seal = async (hook: string, user: string, conv: string) => { const t = `${user}.${conv}.${Math.floor(Date.now() / 1000) + 86400}`; return t + '.' + await mac(hook, t); };
+async function unseal(hook: string, token: unknown) {
+  const [user, conv, exp, sig, more] = String(token ?? '').split('.'); if (!sig || more !== undefined || Number(exp) < Date.now() / 1000) return null;
+  const good = await mac(hook, `${user}.${conv}.${exp}`); let d = good.length ^ sig.length; for (let i = 0; i < good.length; i++) d |= good.charCodeAt(i) ^ (sig.charCodeAt(i) || 0);
+  return d === 0 ? { user, conv } : null;
+}
 
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
   try {
     const c = await load(), b = await req.json().catch(() => ({}));
     if (b.action === 'key') return json({ key: c.public_key });
+    if (b.action === 'reply' || b.action === 'read') {
+      const t = await unseal(c.hook, b.token); if (!t) return json({ message: 'Notification expirée' }, 403);
+      const text = b.action === 'reply' ? String(b.text ?? '').trim() : '';
+      if (b.action === 'reply' && (!text || text.length > 8000 || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(b.id ?? ''))) return json({ message: 'Réponse refusée' }, 400);
+      const { error } = await db.rpc('answer_push', { p_user: t.user, p_conversation: t.conv, p_message: text ? b.id : null, p_body: text || null });
+      if (error) { if (error.code === '22023') return json({ message: error.message }, 400); throw error; } return json({ ok: true });
+    }
     if (req.headers.get('x-hook') !== c.hook) return json({ message: 'Refusé' }, 403);
     const { data, error } = await db.rpc('push_targets', { p_kind: b.kind, p_id: b.id }); if (error) throw error;
     const gone: string[] = [], call = b.kind === 'call'; let sent = 0;
     await Promise.all((data ?? []).map(async (t: Record<string, string>) => {
       try {
         const d = webpush.generateRequestDetails({ endpoint: t.endpoint, keys: { p256dh: t.p256dh, auth: t.auth } },
-          JSON.stringify({ kind: b.kind, title: t.title, body: t.body, tag: t.tag, url: t.url, icon: t.icon }),
+          JSON.stringify({ kind: b.kind, title: t.title, body: t.body, tag: t.tag, url: t.url, icon: t.icon, ...(b.kind === 'message' ? { token: await seal(c.hook, t.user_id, t.conversation_id) } : {}) }),
           { vapidDetails: { subject: 'https://break-app-vert.vercel.app', publicKey: c.public_key, privateKey: c.private_key }, TTL: call ? 40 : 86400, urgency: 'high' });
         const r = await fetch(d.endpoint, { method: 'POST', headers: d.headers as HeadersInit, body: d.body, redirect: 'error', signal: AbortSignal.timeout(10000) });
         if (r.ok) sent++; else { if (r.status === 404 || r.status === 410) gone.push(t.endpoint); console.error('envoi', r.status, new URL(t.endpoint).host, (await r.text()).slice(0, 200)); }

@@ -164,3 +164,7 @@ a.b{text-decoration:none}#auth form{display:grid;gap:18px}#sheet form:not(.row){
 .pf{display:flex;align-items:center;gap:18px}.pf .xxl{width:92px;height:92px;font-size:34px}.pf>div{display:grid;gap:4px;justify-items:start}.pf .miss{min-height:40px;padding:0 4px;font-weight:600}
 .crop{position:relative;width:260px;height:260px;margin:0 auto;border-radius:50%;overflow:hidden;background:var(--soft);cursor:grab;touch-action:none}.crop:active{cursor:grabbing}.crop img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none}
 input[type=range]{padding:0;height:36px;background:none;border:0;accent-color:var(--hib)}
+
+/* Répondre */
+button.q{display:block;width:100%}.m.hit{outline:3px solid var(--mango);outline-offset:2px;transition:outline-color .3s}.m{touch-action:pan-y pinch-zoom}
+@media(hover:none){.m{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}.act.rep{display:none}}

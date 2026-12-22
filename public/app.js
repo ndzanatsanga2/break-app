@@ -120,15 +120,19 @@ async function load(cid, older) {
   const have = S.msgs.get(cid) || [];
   let q = sb.from('messages').select(MSG).eq('conversation_id', cid).order('created_at', { ascending: false }).limit(50);
   if (older && have.length) q = q.lt('created_at', have[0].created_at);
-  const l = await run(q), known = new Set([...have, ...l].map(m => m.id));
+  const l = await run(q);
   if (older || !S.more.has(cid)) S.more.set(cid, l.length === 50);
   // Une longue coupure a pu laisser un trou : on repart alors des derniers messages.
   if (!older && have.length && l.length === 50 && !l.some(m => have.some(h => h.id === m.id))) { S.msgs.set(cid, have.filter(m => m.pending || m.failed)); S.more.set(cid, true); }
   merge(cid, l);
-  const miss = [...new Set(l.map(m => m.reply_to).filter(r => r && !known.has(r)))];
-  if (miss.length) (await run(sb.from('messages').select('id,sender_id,body,file_type,file_name').in('id', miss))).forEach(m => quotes.set(m.id, m));
+  await cited(cid, l);
 }
 const quotes = new Map();
+// Texte des messages cités qui ne sont pas encore chargés à l'écran.
+async function cited(cid, l) {
+  const known = new Set((S.msgs.get(cid) || []).map(m => m.id)), miss = [...new Set(l.map(m => m.reply_to).filter(r => r && !known.has(r) && !quotes.has(r)))];
+  if (miss.length) (await run(sb.from('messages').select('id,sender_id,body,file_type,file_name').in('id', miss))).forEach(m => quotes.set(m.id, m));
+}
 async function readNow() {
   const c = conv(S.chat); if (!c || S.tab !== 'chats' || document.hidden) return;
   unnote('m:' + c.id);
@@ -148,7 +152,7 @@ async function listen() {
     .subscribe(s => { if (s === 'SUBSCRIBED') catchUp(); });
 }
 async function onMessage({ conversation_id: c, message_id: id }) {
-  if (S.msgs.has(c)) try { const l = await run(sb.from('messages').select(MSG).eq('id', id)); merge(c, l); const w = l[0]?.sender_id; if (S.chat === c && S.typing.has(w)) { clearTimeout(S.typing.get(w)); S.typing.delete(w); head(); } if (S.chat === c) log(); } catch {}
+  if (S.msgs.has(c)) try { const l = await run(sb.from('messages').select(MSG).eq('id', id)); merge(c, l); await cited(c, l); const w = l[0]?.sender_id; if (S.chat === c && S.typing.has(w)) { clearTimeout(S.typing.get(w)); S.typing.delete(w); head(); } if (S.chat === c) log(); } catch {}
   await refresh(); if (S.chat === c) readNow();
 }
 // Rattrape ce qui a été manqué (veille du téléphone, coupure).
@@ -231,8 +235,8 @@ function log(keep) {
     const q = m.reply_to && (l.find(x => x.id === m.reply_to) || quotes.get(m.reply_to)), rs = Object.entries((m.reactions || []).reduce((a, r) => (a[r.emoji] = (a[r.emoji] || 0) + 1, a), {}));
     const seen = reads.length && reads.every(r => r >= new Date(m.created_at)), st = !mine || m.deleted_at ? '' : m.failed ? '' : m.pending ? (m.job && !m.sent ? '' : 'Envoi…') : `<span class="${seen ? 'read' : ''}" role="img" aria-label="${seen ? 'Lu' : 'Envoyé'}">${I(seen ? 'check-check' : 'check')}</span>`;
     return (nd ? `<div class="day">${d}</div>` : '') + `<div class="m ${mine ? 'me' : ''} ${first ? 'first' : ''} ${rs.length ? 'r' : ''} ${pictured(m) ? 'pic2' : ''}" data-m="${m.id}">${c.kind === 'group' && !mine && first ? `<div class="name">${esc(nameOf(m.sender_id))}</div>` : ''}
-      ${m.deleted_at ? `<i class="mut">${deleted}</i>` : `${m.reply_to ? `<div class="q"><b>${esc(q ? nameOf(q.sender_id) : '')}</b><span class="cut" style="display:block">${esc(q ? brief(q) : 'Message')}</span></div>` : ''}${m.file_path ? media(m) : ''}${m.body ? `<span class="tx">${linkify(m.body)}</span>` : ''}`}
-      <div class="h">${m.failed ? `<button class="miss" data-a="resend" data-v="${m.id}">Non envoyé, réessayer</button>` : hm(m.created_at) + ' ' + st}${m.deleted_at || m.pending || m.failed ? '' : `<button class="act" data-a="act" data-v="${m.id}" aria-label="Actions sur le message">${I('smile')}</button>`}</div>${rs.length ? `<span class="re">${rs.map(([e, n]) => esc(e) + (n > 1 ? ' ' + n : '')).join(' ')}</span>` : ''}</div>`;
+      ${m.deleted_at ? `<i class="mut">${deleted}</i>` : `${m.reply_to ? `<button class="q" data-a="jump" data-v="${m.reply_to}" aria-label="Voir le message cité"><b>${esc(q ? nameOf(q.sender_id) : '')}</b><span class="cut" style="display:block">${esc(q ? brief(q) : 'Message')}</span></button>` : ''}${m.file_path ? media(m) : ''}${m.body ? `<span class="tx">${linkify(m.body)}</span>` : ''}`}
+      <div class="h">${m.failed ? `<button class="miss" data-a="resend" data-v="${m.id}">Non envoyé, réessayer</button>` : hm(m.created_at) + ' ' + st}${m.deleted_at || m.pending || m.failed ? '' : `<button class="act rep" data-a="reply" data-v="${m.id}" aria-label="Répondre à ce message" title="Répondre">${I('reply')}</button><button class="act" data-a="act" data-v="${m.id}" aria-label="Actions sur le message">${I('smile')}</button>`}</div>${rs.length ? `<span class="re">${rs.map(([e, n]) => esc(e) + (n > 1 ? ' ' + n : '')).join(' ')}</span>` : ''}</div>`;
   }).join(''));
   sign(l.flatMap(m => m.file_path && pictured(m) && shown(m) ? [[shown(m), m.file_r2]] : []));
   o.scrollTop = keep && !atEnd ? top : atEnd || !keep ? o.scrollHeight : top;
@@ -242,7 +246,7 @@ const grow = () => { const t = $('#txt'); t.style.height = 'auto'; t.style.heigh
 
 async function openChat(id) {
   S.tab = 'chats'; S.chat = id; S.reply = null; S.loadFail = false; draw(); openRoom(id);
-  try { await load(id); if (S.chat === id) { log(); readNow(); } } catch { if (S.chat === id) { S.loadFail = true; log(); } }
+  try { await load(id); if (S.chat === id) { log(); readNow(); if (matchMedia('(hover:none)').matches && !mem.get('geste') && S.msgs.get(id).some(m => m.sender_id !== S.me.id)) { mem.set('geste', '1'); toast('Glissez un message vers la droite pour y répondre'); } } } catch { if (S.chat === id) { S.loadFail = true; log(); } }
 }
 async function deliver(m) {
   m.pending = true; m.failed = false; if (S.chat === m.conversation_id) log();
@@ -251,6 +255,18 @@ async function deliver(m) {
   try { merge(m.conversation_id, await run(sb.from('messages').select(MSG).eq('id', m.id))); } catch { m.pending = false; }
   if (S.chat === m.conversation_id) log(); soonRefresh();
 }
+
+// Au doigt : glisser un message vers la droite pour y répondre, appui long pour les autres actions.
+(() => {
+  let g = null; const stop = () => { if (!g) return; clearTimeout(g.t); g.el.style.transition = 'transform .15s'; g.el.style.transform = ''; g = null; };
+  const start = e => { stop(); const el = e.target.closest?.('#log .m'), m = el && e.touches.length === 1 && msgOf(el.dataset.m); if (!m || m.deleted_at || m.pending || m.failed) return; const t = e.touches[0]; g = { el, id: m.id, x: t.clientX, y: t.clientY, dx: 0, t: setTimeout(() => { if (g && !g.on) { const id = g.id; g.held = true; stop(); held = Date.now(); try { navigator.vibrate?.(15); } catch {} sheets.act(id); } }, 480) }; };
+  const move = e => { if (!g) return; const t = e.touches[0], dx = t.clientX - g.x, dy = t.clientY - g.y; if (!g.on) { if (Math.abs(dy) > 10 || dx < -10) return stop(); if (dx < 12) return; g.on = true; clearTimeout(g.t); g.el.style.transition = 'none'; } const was = g.dx; g.dx = Math.max(0, Math.min(76, dx)); g.el.style.transform = `translateX(${g.dx}px)`; if (was < 54 && g.dx >= 54) try { navigator.vibrate?.(10); } catch {} };
+  const end = () => { if (!g) return; const { id, dx, on } = g; if (on) held = Date.now(); stop(); if (on && dx >= 54 && msgOf(id)) A.reply(id); };
+  let held = 0; document.addEventListener('touchstart', start, { passive: true }); document.addEventListener('touchmove', move, { passive: true }); document.addEventListener('touchend', end); document.addEventListener('touchcancel', stop);
+  // Le relâchement ne doit pas en plus ouvrir une photo ou un lien.
+  document.addEventListener('click', e => { if (Date.now() - held < 400 && e.target.closest('#log .m')) { e.preventDefault(); e.stopPropagation(); } }, true);
+  document.addEventListener('contextmenu', e => { if (matchMedia('(hover:none)').matches && e.target.closest('#log .m')) e.preventDefault(); });
+})();
 
 /* ---------- Photos, vidéos, fichiers ---------- */
 const MAX = 5 * 1024 ** 3, TTL = 4 * 3600, box = sb.storage.from('fichiers');
@@ -556,7 +572,7 @@ async function pushOn() {
 }
 // À chaque ouverture : l'adresse de l'appareil peut changer, ou le compte.
 const syncPush = () => { if (pushed()) subscribePush().catch(() => {}); };
-async function forgetPush() { try { const s = canPush() && await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription(); if (s) { await run(sb.rpc('drop_push', { p_endpoint: s.endpoint })); await s.unsubscribe(); } } catch {} }
+async function forgetPush() { navigator.serviceWorker?.ready?.then(r => r.getNotifications()).then(l => l.forEach(n => n.close())).catch(() => {}); try { const s = canPush() && await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription(); if (s) { await run(sb.rpc('drop_push', { p_endpoint: s.endpoint })); await s.unsubscribe(); } } catch {} }
 function nudge() {
   const o = $('#nudge'); if (!o) return; const show = S.convs.length && !mem.get('notif') && (canPush() ? Notification.permission !== 'denied' : apple && !installed());
   o.innerHTML = show ? `<div class="nudge">${I('bell')}<span class="grow">Soyez prévenu des messages et des appels, même quand Break est fermé.</span><button class="follow" data-a="pushon">Activer</button>${ib('x', 'pushlater', 'Plus tard')}</div>` : '';
@@ -766,6 +782,10 @@ const A = {
   async react(v) { const [id, e] = v.split('|'), m = msgOf(id), same = m.reactions?.some(r => r.user_id === S.me.id && r.emoji === e); $('#sheet').close();
     await run(same ? sb.from('reactions').delete().eq('message_id', id).eq('user_id', S.me.id) : m.reactions?.some(r => r.user_id === S.me.id) ? sb.from('reactions').update({ emoji: e }).eq('message_id', id).eq('user_id', S.me.id) : sb.from('reactions').insert({ message_id: id, user_id: S.me.id, emoji: e })); },
   reply(id) { S.reply = msgOf(id); $('#sheet').close(); replyBar(); $('#txt').focus(); }, unreply() { S.reply = null; replyBar(); },
+  async jump(id) {
+    const chat = S.chat, at = () => $(`#log [data-m="${id}"]`); for (let i = 0; i < 6 && !at() && S.more.get(chat); i++) { await load(chat, true); if (S.chat !== chat) return; log(true); }
+    const o = at(); if (!o) return toast('Ce message est trop ancien'); o.scrollIntoView({ block: 'center', behavior: 'smooth' }); o.classList.add('hit'); setTimeout(() => o.classList.remove('hit'), 1600);
+  },
   copymsg(id) { const t = msgOf(id).body; $('#sheet').close(); copy(t, 'Texte copié'); },
   async del(id) { $('#sheet').close(); const m = msgOf(id); await drop(m); await run(sb.rpc('delete_message', { p_message: id })); },
   resend(id) { const w = wait.get(id), m = w || msgOf(id); return m.job && !m.sent ? upload(m) : w ? publish(m) : deliver(m); },

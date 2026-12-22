@@ -247,3 +247,10 @@ select pg_temp.ok((select avatar_url is not null and name = 'Photo' from public.
 select pg_temp.refuse(format('insert into storage.objects values (''avatars'', %L)', :'gp' || '/eeeeeeee-0000-4000-8000-00000000000b.jpg'), 'un simple membre dépose une photo de groupe');
 select pg_temp.refuse(format('insert into storage.objects values (''avatars'', %L)', :'cp' || '/eeeeeeee-0000-4000-8000-00000000000b.jpg'), 'déposer la photo du canal d’un autre');
 reset role; select pg_temp.ok((select count(*) = 2 from storage.objects), 'ni ne supprime les photos');
+-- Répondre depuis une notification
+reset role; set role authenticated; select set_config('test.uid', :A, false);
+select pg_temp.refuse(format('select public.answer_push(%L, %L, gen_random_uuid(), ''x'')', :B, :'conv'), 'répondre à la place de B');
+reset role; set role service_role;
+select public.answer_push(:B, :'conv', 'eeeeeeee-0000-4000-8000-0000000000f1', ' Ok ! '); select public.answer_push(:B, :'conv', 'eeeeeeee-0000-4000-8000-0000000000f1', 'Ok !');
+select pg_temp.refuse(format('select public.answer_push(%L, %L, gen_random_uuid(), ''x'')', :D, :'conv'), 'répondre sans être membre');
+reset role; select pg_temp.ok((select count(*) = 1 from public.messages where id = 'eeeeeeee-0000-4000-8000-0000000000f1' and sender_id = :B and body = 'Ok !'), 'la réponse part une seule fois, au nom de B');
