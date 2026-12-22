@@ -1,7 +1,7 @@
 -- Imite le strict nécessaire de Supabase pour tester sur un PostgreSQL ordinaire. Ne jamais appliquer au vrai projet.
 create role anon; create role authenticated; create role service_role;
 create schema auth; create schema realtime;
-create table auth.users (id uuid primary key, raw_user_meta_data jsonb default '{}');
+create table auth.users (id uuid primary key, raw_user_meta_data jsonb default '{}', email text, email_confirmed_at timestamptz, phone text, phone_confirmed_at timestamptz);
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;
 create table realtime.messages (payload jsonb, event text, topic text, private boolean, extension text default 'broadcast');
 alter table realtime.messages enable row level security;

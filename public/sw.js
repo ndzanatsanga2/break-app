@@ -1,8 +1,8 @@
 // L'application s'ouvre depuis le téléphone, sans attendre le réseau ; la nouvelle version s'installe en arrière-plan.
 // VERSION est l'empreinte des fichiers : lancer tools/version.sh avant chaque mise en ligne.
-const VERSION = '8af88ba1baee';
+const VERSION = '1374a8a34f64';
 const CACHE = 'break-app-' + VERSION, EXTRA = 'break-extra';
-const FILES = {"/": "e5434be300a5cd2f", "/boot.js": "2092de102aeca457", "/style.css": "36f5a7caf608b8bc", "/icons.js": "622eab7441061c4d", "/config.js": "82686d02f76a414f", "/app.js": "37394c428826f871", "/vendor/supabase-2.121.0.js": "4ec3b7e87b1e41c3", "/manifest.webmanifest": "f26ee738c1dc6056", "/icons/icon.svg": "5d6e7d8c26261958", "/icons/icon-192.png": "8e053cf888ee50ea", "/icons/badge-96.png": "33cb36900e4ce2ce", "/fonts/figtree-latin-wght-normal.woff2": "4ba7d3d096695818", "/fonts/gabarito-latin-wght-normal.woff2": "780dd129f53815f2", "/img/hero.jpg": "7a3495c01f452a14", "/img/i-appel.jpg": "ee20fb797cf6f29d", "/img/i-canal.jpg": "27d7eb1287d72182", "/img/i-groupe.jpg": "616090a91635cd08"}; // empreinte de chaque fichier nécessaire à l'ouverture
+const FILES = {"/": "8b3fece1c0c3c0d3", "/boot.js": "6d708c3ce78d9b3f", "/themes.css": "16987628e6e756ee", "/themes.js": "333e8c7a4628002a", "/style.css": "a0355299957ed861", "/icons.js": "60336dbd74fd422b", "/config.js": "82686d02f76a414f", "/app.js": "e671fc536bc23663", "/emoji.json": "2e61cab76784a840", "/vendor/supabase-2.121.0.js": "4ec3b7e87b1e41c3", "/manifest.webmanifest": "c2d2a40553623f6f", "/icons/icon.svg": "65f2f261258ade76", "/icons/bulle.svg": "03b0b6ad7adbdb8e", "/icons/icon-192.png": "83b3cb5910593220", "/icons/badge-96.png": "33cb36900e4ce2ce", "/fonts/figtree-latin-wght-normal.woff2": "4ba7d3d096695818", "/fonts/unbounded-latin-wght-normal.woff2": "22f9b928aa3928a8", "/img/accueil-m.webp": "ec74e41b1a5f4eff", "/img/amis.webp": "9bf6853b09b4c0cd", "/img/appel.webp": "2e9ae6b09825906b", "/img/canal.webp": "cc260ecddb90c998", "/img/statut.webp": "e52fb1cd4b203acf", "/img/contacts.webp": "3566033455a76ce0", "/img/profil.webp": "51a2cf5c29489b29"}; // empreinte de chaque fichier nécessaire à l'ouverture
 const SHELL = Object.keys(FILES);
 self.addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(CACHE); // tout ou rien : jamais un mélange de deux versions
@@ -36,12 +36,12 @@ self.addEventListener('push', e => e.waitUntil((async () => {
   const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).some(c => c.visibilityState === 'visible');
   // Break déjà à l'écran : rien à ajouter. Safari exige pourtant une notification à chaque envoi : on l'affiche et on la retire.
   const safari = /safari/i.test(navigator.userAgent) && !/chrome|chromium|android/i.test(navigator.userAgent); if (open && !safari) return;
-  await self.registration.showNotification(d.title, { body: d.body || '', tag: d.tag, renotify: !open, silent: open, icon: d.icon || '/icons/icon-192.png', badge: '/icons/badge-96.png', data: { url: d.url, token: d.token, title: d.title, tag: d.tag }, requireInteraction: d.kind === 'call', ...(d.token && !open ? { actions: [{ action: 'reply', type: 'text', title: 'Répondre', placeholder: 'Votre message' }, { action: 'read', title: 'Marquer comme lu' }] } : {}), ...(open ? {} : { vibrate: d.kind === 'call' ? [400, 200, 400, 200, 400, 200, 400] : [200] }) });
+  await self.registration.showNotification(d.title, { body: d.body || '', tag: d.tag, renotify: !open, silent: open, icon: d.icon || '/icons/icon-192.png', badge: '/icons/badge-96.png', data: { url: d.url, token: d.token, title: d.title, tag: d.tag }, requireInteraction: d.kind === 'call', ...(d.token && d.kind === 'call' && !open ? { actions: [{ action: 'accept', title: 'Répondre' }, { action: 'decline', title: 'Refuser' }] } : d.token && !open ? { actions: [{ action: 'reply', type: 'text', title: 'Répondre', placeholder: 'Votre message' }, { action: 'read', title: 'Marquer comme lu' }] } : {}), ...(open ? {} : { vibrate: d.kind === 'call' ? [400, 200, 400, 200, 400, 200, 400] : [200] }) });
   if (open) (await self.registration.getNotifications({ tag: d.tag })).forEach(n => n.close());
 })()));
 // Réponse écrite dans la notification : envoyée sans ouvrir Break. Le jeton ne vaut que pour cette discussion.
 async function answer(n, action, text) {
-  const id = crypto.randomUUID(), body = JSON.stringify({ action, token: n.data.token, id, text });
+  const id = crypto.randomUUID(), body = JSON.stringify({ action, token: n.data.token, id, text, call: (n.data.tag || '').slice(2) });
   for (let k = 0; k < 3; k++) try {
     const r = await fetch('https://ocqsblbvbaaxxorghhtp.supabase.co/functions/v1/notifier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
     if (r.ok) return n.close(); if (r.status < 500) break;
@@ -49,8 +49,8 @@ async function answer(n, action, text) {
   if (action === 'reply') await self.registration.showNotification(n.data.title, { body: 'Réponse non envoyée. Touchez pour ouvrir.', tag: n.data.tag, icon: '/icons/icon-192.png', badge: '/icons/badge-96.png', data: { url: n.data.url } });
 }
 self.addEventListener('notificationclick', e => { const n = e.notification, text = (e.reply || '').trim();
-  if (n.data?.token && (e.action === 'read' || (e.action === 'reply' && text))) return e.waitUntil(answer(n, e.action, text));
+  if (n.data?.token && (e.action === 'read' || e.action === 'decline' || (e.action === 'reply' && text))) return e.waitUntil(answer(n, e.action, text));
   n.close(); e.waitUntil((async () => {
-  const url = n.data?.url || '/', l = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }), c = l.find(x => !new URL(x.url).pathname.startsWith('/demo'));
+  const url = (n.data?.url || '/') + (e.action === 'accept' ? '&ok=1' : ''), l = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }), c = l.find(x => new URL(x.url).pathname === '/');
   if (c) { try { await c.focus(); c.postMessage({ open: url }); return; } catch {} } await self.clients.openWindow(url);
 })()); });

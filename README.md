@@ -2,7 +2,7 @@
 
 Messagerie instantanée installable (PWA) : discussions, groupes, statuts, canaux, appels vidéo, gros fichiers.
 
-**État : étapes 1 à 5 faites.** Comptes, discussions à deux, groupes et messages en temps réel fonctionnent avec Supabase, ainsi que l'envoi de photos, vidéos et fichiers jusqu'à 5 Go sur Cloudflare R2 (compartiment privé `break-fichiers`, fonction `supabase/functions/fichiers`, secrets `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` ; plafonds de 20 Go par personne et par jour et 100 Go en tout dans `start_upload`). La connexion se fait avec Google ; les SMS restent à activer. Statuts de 24 heures et canaux publics fonctionnent aussi ; toutes les heures, une tâche de la base (`break-menage`) efface les fichiers expirés ou orphelins. Les appels audio et vidéo passent par LiveKit (fonction `supabase/functions/appels`, secrets `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`). Les photos de profil, de groupe et de canal sont dans l'espace public `avatars` de Supabase. Les notifications passent par la fonction `supabase/functions/notifier`, qui crée elle-même ses clés ; sur Android et ordinateur, on peut y répondre directement. Une démonstration entièrement simulée reste à l'adresse `/demo/`.
+**État : étapes 1 à 5 faites.** Comptes, discussions à deux, groupes et messages en temps réel fonctionnent avec Supabase, ainsi que l'envoi de photos, vidéos et fichiers jusqu'à 5 Go sur Cloudflare R2 (compartiment privé `break-fichiers`, fonction `supabase/functions/fichiers`, secrets `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` ; plafonds de 20 Go par personne et par jour et 100 Go en tout dans `start_upload`). La connexion se fait avec Google ; les SMS restent à activer. Statuts de 24 heures et canaux publics fonctionnent aussi ; toutes les heures, une tâche de la base (`break-menage`) efface les fichiers expirés ou orphelins. Les appels audio et vidéo passent par LiveKit (fonction `supabase/functions/appels`, secrets `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET`). Les photos de profil, de groupe et de canal sont dans l'espace public `avatars` de Supabase. Les notifications passent par la fonction `supabase/functions/notifier`, qui crée elle-même ses clés ; sur Android et ordinateur, on peut y répondre directement.
 
 ## Lancer en local
 
@@ -20,11 +20,21 @@ tools/version.sh
 
 À lancer avant chaque envoi sur `main` : les téléphones ouvrent la version gardée en mémoire et ne changent que si cette empreinte change.
 
+## Modération
+
+Les signalements s'examinent dans Profil, Modération, pour les comptes de `private.moderators`.
+
+## Contacts Google
+
+Il faut activer l'API People dans le projet Google Cloud et déclarer l'accès `contacts.readonly` ; Google demande une vérification au-delà de 100 personnes.
+
 ## Fichiers
 
 - `public/app.js` : l'application
 - `public/config.js` : adresse et clé publique Supabase (jamais de clé secrète)
-- `public/demo/` : démonstration avec des personnes fictives et des images générées
+- `public/themes.css`, `public/themes.js` : écrits par `tools/themes.py`, qui vérifie aussi la lisibilité
+- `public/emoji.json` : émojis et mots-clés en français (Emojibase)
+- `public/img/` : vraies photos, Freepik (licence gratuite avec mention)
 - `public/boot.js` : écran de secours si l'application ne démarre pas
 - `public/sw.js`, `public/manifest.webmanifest` : installation et mode hors ligne
 - `vercel.json` : déploiement statique du dossier `public`

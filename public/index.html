@@ -3,19 +3,44 @@
 <head>
 <meta charset="utf-8">
 <title>Break</title>
-<meta name="description" content="Break, la messagerie pour discuter avec ceux que vous aimez, à deux ou en groupe.">
+<meta name="description" content="Break, la messagerie pour discuter, s’appeler et partager avec ceux que vous aimez.">
 <meta name="robots" content="noindex">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#43133B">
-<style>html{background:#2B0B2E}#splash{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#2B0B2E;color:#fff;font:600 17px system-ui,sans-serif;text-align:center;padding:24px}#splash p{margin:0}#splash button{font:inherit;color:#43133B;background:#FFB21A;border:0;border-radius:14px;min-height:50px;padding:0 24px}</style>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#2B2FC2">
+<link rel="stylesheet" href="/themes.css">
+<style>
+html{background:var(--au,#2B2FC2)}
+#splash{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:var(--au,#2B2FC2);color:#fff;font:600 17px system-ui,sans-serif;text-align:center;padding:24px;overflow:hidden}
+#splash svg{width:132px;height:122px;overflow:visible}#splash p{margin:0}
+#splash .bu{fill:var(--act,#FFD43B);transform-box:fill-box;transform-origin:50% 60%;animation:sbu .55s cubic-bezier(.3,1.5,.5,1) both}
+#splash .ba{fill:var(--au,#2B2FC2);transform-box:fill-box;transform-origin:50% 100%;animation:sba .42s .3s cubic-bezier(.3,1.7,.5,1) both}#splash .ba+.ba{animation-delay:.4s}
+#splash button{font:inherit;color:var(--on,#17184F);background:var(--act,#FFD43B);border:0;border-radius:26px;min-height:52px;padding:0 26px}
+#splash.out{animation:sfo .44s .08s ease-in both;pointer-events:none}#splash.out svg{animation:szo .46s cubic-bezier(.6,0,.9,.4) both}
+@keyframes sbu{from{transform:scale(0) rotate(-14deg)}}@keyframes sba{from{transform:scaleY(0)}}@keyframes szo{to{transform:scale(26)}}@keyframes sfo{60%{opacity:1}to{opacity:0}}
+@media(prefers-reduced-motion:reduce){#splash *,#splash.out{animation:none!important}}
+</style>
 <script src="/boot.js"></script>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icons/apple-180.png">
+<meta name="apple-mobile-web-app-title" content="Break">
+<link rel="apple-touch-startup-image" media="(device-width:320px) and (device-height:568px) and (-webkit-device-pixel-ratio:2) and (orientation:portrait)" href="/icons/lancement-640x1136.png">
+<link rel="apple-touch-startup-image" media="(device-width:375px) and (device-height:667px) and (-webkit-device-pixel-ratio:2) and (orientation:portrait)" href="/icons/lancement-750x1334.png">
+<link rel="apple-touch-startup-image" media="(device-width:414px) and (device-height:896px) and (-webkit-device-pixel-ratio:2) and (orientation:portrait)" href="/icons/lancement-828x1792.png">
+<link rel="apple-touch-startup-image" media="(device-width:375px) and (device-height:812px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="/icons/lancement-1125x2436.png">
+<link rel="apple-touch-startup-image" media="(device-width:390px) and (device-height:844px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="/icons/lancement-1170x2532.png">
+<link rel="apple-touch-startup-image" media="(device-width:393px) and (device-height:852px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="/icons/lancement-1179x2556.png">
+<link rel="apple-touch-startup-image" media="(device-width:402px) and (device-height:874px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="/icons/lancement-1206x2622.png">
+<link rel="apple-touch-startup-image" media="(device-width:414px) and (device-height:736px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="/icons/lancement-1242x2208.png">
+<link rel="apple-touch-startup-image" media="(device-width:414px) and (device-height:896px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="/icons/lancement-1242x2688.png">
+<link rel="apple-touch-startup-image" media="(device-width:428px) and (device-height:926px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="/icons/lancement-1284x2778.png">
+<link rel="apple-touch-startup-image" media="(device-width:430px) and (device-height:932px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="/icons/lancement-1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width:440px) and (device-height:956px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="/icons/lancement-1320x2868.png">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-<main id="auth"><div id="splash"><img src="/icons/icon.svg" alt="Break" width="96" height="96"></div></main>
+<div id="splash" role="img" aria-label="Break s’ouvre"><svg viewBox="7 9 50 46.100" aria-hidden="true"><path class="bu" d="M32 9C17.600 9 7 17 7 27.500c0 6.800 4.500 12.400 11.500 15.600.5 4.600-1.200 8.600-4.700 12 6.900-.6 12.700-3.600 16.700-9.100h1.500c14.400 0 25-8 25-18.500S46.400 9 32 9Z"/><rect class="ba" x="23" y="18" width="6.500" height="19" rx="3.250"/><rect class="ba" x="34.500" y="18" width="6.500" height="19" rx="3.250"/></svg></div>
+<main id="auth"></main>
 <div id="app" hidden>
   <nav id="rail" aria-label="Navigation principale"></nav>
   <section id="list" aria-label="Liste"></section>
@@ -24,9 +49,11 @@
 <dialog id="sheet"></dialog>
 <dialog id="view" class="full" aria-label="Photo ou vidéo"></dialog>
 <dialog id="story" class="full" aria-label="Statut"></dialog>
+<dialog id="lock" class="full" aria-label="Break est verrouillé"></dialog>
 <dialog id="call" class="full" aria-label="Appel"></dialog>
 <div id="toast" role="status"></div>
 <script src="/icons.js"></script>
+<script src="/themes.js"></script>
 <script src="/vendor/supabase-2.121.0.js"></script>
 <script src="/config.js"></script>
 <script src="/app.js"></script>

@@ -9,7 +9,9 @@ const ib = (n, a, l, v = '') => `<button type="button" class="ib" data-a="${a}" 
 const logo = () => '<img src="/icons/icon.svg" alt="">';
 const G = `<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.500c3.500 0 6.700 1.200 9.200 3.600l6.900-6.900C35.900 2.400 30.500 0 24 0 14.600 0 6.500 5.400 2.600 13.200l8 6.200C12.400 13.700 17.700 9.500 24 9.500z"/><path fill="#4285F4" d="M47 24.600c0-1.600-.2-3.100-.4-4.600H24v9h12.900c-.6 3-2.200 5.500-4.800 7.200l7.700 6C44.400 38 47 31.800 47 24.600z"/><path fill="#FBBC05" d="M10.500 28.600a14.500 14.500 0 0 1 0-9.200l-8-6.200a24 24 0 0 0 0 21.600l8-6.200z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.400-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z"/></svg>`;
 let tt; const note = $('#toast'), toast = t => { const o = note; o.textContent = t; if (!o.showPopover) ([...document.querySelectorAll('dialog[open]')].pop() || document.body).append(o); else { o.popover = 'manual'; if (o.matches(':popover-open')) o.hidePopover(); o.showPopover(); } o.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => o.classList.remove('on'), 3200); };
-const HUES = ['#B3264C', '#5B2151', '#17695A', '#2B4C9B', '#A14600', '#6A4C93'];
+const HUES = ['#B3264C', '#3B3FB8', '#17695A', '#1F5FA8', '#A14600', '#7A3E93', '#8A6100', '#0F6B7D'];
+const mem = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
+const nap = ms => new Promise(ok => setTimeout(ok, ms));
 // Photo si elle existe, sinon initiales sur une couleur stable.
 function av(name, url, seed = name, cls = 'av') {
   if (/^https:\/\//.test(url || '')) return `<img class="${cls}" src="${esc(url)}" alt="" referrerpolicy="no-referrer">`;
@@ -38,7 +40,7 @@ function explain(e) {
 const run = async p => { const { data, error } = await p; if (error) throw error; return data; };
 
 const sb = supabase.createClient(CONFIG.url, CONFIG.key, { auth: { flowType: 'pkce' } });
-const fresh = () => ({ me: null, tab: 'chats', chat: null, filter: 'all', q: '', convs: [], mem: new Map(), msgs: new Map(), more: new Map(), reply: null, typing: new Map(), online: new Set(), sts: null, chans: null, chan: null, posts: new Map(), postsMore: new Set(), cq: '', calls: null });
+const fresh = () => ({ me: null, tab: 'chats', chat: null, filter: 'all', q: '', convs: [], mem: new Map(), msgs: new Map(), more: new Map(), reply: null, typing: new Map(), online: new Set(), sts: null, chans: null, chan: null, posts: new Map(), postsMore: new Set(), cq: '', calls: null, blocks: [], set: {} });
 let S = fresh(), step = 'hello', phone = '', providers = null, installer = null, live = null, room = null;
 
 /* ---------- Connexion ---------- */
@@ -46,16 +48,16 @@ function auth() {
   $('#auth').hidden = false; $('#app').hidden = true;
   const brand = `<div class="brand">${logo()}<span>Break</span></div>`, back = v => `<button class="row mut" data-a="step" data-v="${v}">${I('arrow-left')} Retour</button>`;
   const p = providers, V = {
-    hello: () => `${brand}<h1>Faites une pause avec ceux que vous aimez</h1><p class="mut">Discutez à deux ou en groupe, sur mobile et sur ordinateur.</p>
+    hello: () => `${brand}<h1>Faites une pause avec ceux que vous aimez</h1><p class="mut">Messages, vocaux, appels et photos, sur téléphone et sur ordinateur.</p>
       ${!p ? '<p class="mut" role="status">Connexion au serveur…</p>' : `${p.google ? `<button class="b" data-a="google">${G} Continuer avec Google</button>` : ''}${p.phone ? `${p.google ? '<div class="or">ou</div>' : ''}<button class="b ${p.google ? 'alt' : ''}" data-a="step" data-v="phone">${I('phone')} Continuer avec mon numéro</button>` : ''}
-      ${p.error ? '<p>Le serveur ne répond pas. Vérifiez votre réseau.</p><button class="b" data-a="retry">Réessayer</button>' : !p.google && !p.phone ? '<p>L’inscription ouvre très bientôt. En attendant, vous pouvez parcourir l’application avec des exemples.</p>' : '<p class="mut s">Nouveau ici ? Votre compte est créé à la première connexion.</p>'}`}
-      <a class="b ${p && !p.google && !p.phone && !p.error ? '' : 'alt'}" href="/demo/">Voir la démonstration</a><p class="s"><a class="mut" href="/confidentialite/">Confidentialité</a></p>`,
+      ${p.error ? '<p>Le serveur ne répond pas. Vérifiez votre réseau.</p><button class="b" data-a="retry">Réessayer</button>' : !p.google && !p.phone ? '<p>L’inscription ouvre très bientôt.</p>' : '<p class="mut s">Nouveau ici ? Votre compte est créé à la première connexion.</p>'}`}
+      <p class="s"><a class="mut" href="/confidentialite/">Confidentialité</a></p>`,
     phone: () => `${back('hello')}<h1>Votre numéro</h1><p class="mut">Vous recevrez un code par SMS pour vérifier que c’est bien vous.</p>
       <form data-f="phone"><label>Numéro avec l’indicatif du pays<input id="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="+33 6 12 34 56 78" value="${esc(phone)}"></label><button class="b">Recevoir le code</button></form>`,
     code: () => `${back('phone')}<h1>Entrez le code</h1><p class="mut">Envoyé au ${esc(phone)}.</p><form data-f="code"><label>Code à six chiffres<input id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="······"></label><button class="b">Vérifier</button></form>`,
     profile: () => `${brand}<h1>À quoi vous reconnaît-on ?</h1><p class="mut">Vos contacts voient votre nom. Votre identifiant leur sert à vous trouver.</p>${profileForm('Commencer à discuter', true)}`,
   };
-  $('#auth').innerHTML = `<div class="art" role="img" aria-label="Des amis discutent sous un grand arbre en forme de bulle"></div><div class="form">${V[step]()}</div>`;
+  $('#auth').innerHTML = `<div class="art" role="img" aria-label="Trois amis rient ensemble en buvant un café"></div><div class="form">${V[step]()}</div>`;
 }
 let draft = null; // saisie gardée pendant le choix de la photo
 const photoBlock = (k, name, url, id) => `<div class="pf">${av(name, url, id, 'av xxl')}<div><button type="button" class="b alt sm" data-a="photo" data-v="${k}">${I('camera')} ${url ? 'Changer la photo' : 'Ajouter une photo'}</button>${url ? `<button type="button" class="miss s" data-a="nophoto" data-v="${k}">Retirer la photo</button>` : ''}</div></div>`;
@@ -85,12 +87,14 @@ async function signedIn(uid) {
 }
 async function enter() {
   $('#auth').hidden = true; $('#app').hidden = false; draw();
-  await refresh(); listen(); invite(); syncPush();
+  await refresh(); listen(); invite(); syncPush(); loadMe(); googleBack();
+  // Le module d'appel est chargé d'avance : décrocher devient immédiat.
+  setTimeout(() => { if (!navigator.connection?.saveData) livekit().catch(() => {}); }, 2500);
 }
-function signedOut() { opening = null; ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); if (call) endCall(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
+function signedOut() { opening = null; mem.set('contacts', null); found = null; if (rec) stopRec(false); stopVoice(); ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); if (call) endCall(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
 // Lien d'invitation : https://…/?u=identifiant, gardé pendant la connexion.
 const store = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
-function invite() { const m = store.get('ouvrir'); if (m) { store.set('ouvrir', null); if (conv(m)) return openChat(m); } const c = store.get('canal'); if (c) { store.set('canal', null); return A.chan(c); } const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
+function invite() { const m = store.get('ouvrir'); if (m) { store.set('ouvrir', null); if (store.get('repondre')) loadCalls(); if (conv(m)) return openChat(m); } const c = store.get('canal'); if (c) { store.set('canal', null); return A.chan(c); } const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
 
 /* ---------- Données ---------- */
 async function all(make) { const out = []; for (let i = 0; ; i += 1000) { const r = await run(make().range(i, i + 999)); out.push(...r); if (r.length < 1000) return out; } }
@@ -110,7 +114,7 @@ const conv = id => S.convs.find(c => c.id === id), people = id => S.mem.get(id) 
 const title = c => c.kind === 'group' ? c.name : other(c.id)?.name || 'Compte supprimé';
 const pic = (c, cls) => c.kind === 'group' ? av(c.name, c.avatar_url, c.id, cls) : av(title(c), other(c.id)?.avatar_url, other(c.id)?.id || c.id, cls);
 const contacts = () => { const m = new Map(); S.mem.forEach(l => l.forEach(p => p.id !== S.me.id && m.set(p.id, p))); return [...m.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr')); };
-const FILE = ['file_path', 'file_name', 'file_type', 'file_size', 'file_w', 'file_h', 'file_r2'];
+const FILE = ['file_path', 'file_name', 'file_type', 'file_size', 'file_w', 'file_h', 'file_r2', 'file_ms', 'file_wave'];
 const MSG = 'id,conversation_id,sender_id,body,' + FILE.join() + ',reply_to,created_at,deleted_at,reactions(user_id,emoji)';
 function merge(cid, list) {
   const m = new Map((S.msgs.get(cid) || []).map(x => [x.id, x])); list.forEach(x => m.set(x.id, x));
@@ -156,7 +160,7 @@ async function onMessage({ conversation_id: c, message_id: id }) {
   await refresh(); if (S.chat === c) readNow();
 }
 // Rattrape ce qui a été manqué (veille du téléphone, coupure).
-async function catchUp() { if (!S.me) return; loadSts(); loadChans(); if (S.chan) loadPosts(S.chan); await refresh(); loadCalls(); if (S.chat) try { await load(S.chat); log(); readNow(); } catch {} }
+async function catchUp() { if (!S.me) return; loadMe(); loadSts(); loadChans(); if (S.chan) loadPosts(S.chan); await refresh(); loadCalls(); if (S.chat) try { await load(S.chat); log(); readNow(); } catch {} }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.me && !$('#app').hidden) catchUp(); });
 addEventListener('online', () => S.me && !$('#app').hidden && catchUp());
 function stopRoom() { if (room) sb.removeChannel(room); room = null; S.typing.clear(); S.online.clear(); }
@@ -179,23 +183,30 @@ function rail() {
 }
 function list() {
   const h = (t, b = '') => `<div class="head"><h2>${t}</h2>${b}</div>`;
-  if (S.tab === 'chats') { $('#list').innerHTML = h('Discussions', ib('plus', 'new', 'Nouvelle discussion')) + `<div class="find">${I('search')}<input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher" value="${esc(S.q)}"></div><div class="chips">${[['all', 'Toutes'], ['new', 'Non lues'], ['grp', 'Groupes']].map(([k, l]) => `<button data-a="filter" data-v="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join('')}</div><div id="nudge"></div><div class="body" id="rows"></div>`; nudge(); return rows(); }
+  if (S.tab === 'chats') { $('#list').innerHTML = h('Discussions', ib('plus', 'new', 'Nouvelle discussion')) + `<div class="find">${I('search')}<input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher" value="${esc(S.q)}"></div><div class="st" id="sts"></div><div class="body"><div class="chips">${[['all', 'Toutes'], ['new', 'Non lues'], ['grp', 'Groupes']].map(([k, l]) => `<button data-a="filter" data-v="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join('')}</div><div id="nudge"></div><div id="rows"></div></div>`; nudge(); stsBar(); return rows(); }
   if (S.tab === 'settings') return void ($('#list').innerHTML = h('Profil') + `<div class="body"><button class="it" data-a="edit">${av(S.me.name, S.me.avatar_url, S.me.id, 'av xl')}<span class="grow"><b class="cut" style="display:block;font-size:20px">${esc(S.me.name)}</b><span class="sub">@${esc(S.me.handle)}</span>${S.me.about ? `<span class="s" style="display:block">${esc(S.me.about)}</span>` : ''}</span>${I('chevron-right')}</button>
-    ${[['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], [pushed() ? 'bell' : 'bell-off', 'notif', 'Notifications', pushed() ? 'Activées sur cet appareil' : 'Désactivées sur cet appareil'], ['settings', 'edit', 'Modifier mon profil', 'Photo, nom, identifiant, à propos'], ['monitor-smartphone', 'install', 'Installer Break', 'Sur téléphone, tablette et ordinateur'], ['eye', 'demo', 'Voir la démonstration', 'Avec des personnes fictives']].map(([i, a, t, d]) => `<button class="it" data-a="${a}"><span class="ib" style="background:var(--soft)">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub">${d}</span></span></button>`).join('')}
-    <button class="it miss" data-a="logout"><span class="ib">${I('log-out')}</span><b>Se déconnecter</b></button></div>`);
+    ${[[['palette', 'look', 'Apparence', THEMES.find(t => t[0] === (mem.get('theme') || 'majorelle'))?.[1] || ''], [pushed() ? 'bell' : 'bell-off', 'notif', 'Notifications', pushed() ? 'Activées sur cet appareil' : 'Désactivées sur cet appareil'], ['lock', 'verrou', 'Verrouiller Break', LOCK.cfg() ? (LOCK.cfg().bio ? 'Activé, avec empreinte ou visage' : 'Activé') : 'Code, mot de passe, empreinte ou visage']],
+      [['book-user', 'contacts', 'Mes contacts', 'Téléphone et Google'], ['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], ['ban', 'blocked', 'Personnes bloquées', S.blocks.length ? S.blocks.length + (S.blocks.length > 1 ? ' personnes' : ' personne') : 'Aucune']],
+      [...(S.set.moderator ? [['shield', 'moderation', 'Modération', S.set.open_reports > 0 ? S.set.open_reports + ' à examiner' : 'Rien à examiner']] : []), ['smartphone', 'install', 'Installer Break', 'Sur téléphone, tablette et ordinateur'], ['info', 'about', 'À propos', 'Confidentialité et crédits photo']]].map(g => `<div class="box">${g.map(([i, a, t, d]) => `<button class="it" data-a="${a}"><span class="ib">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub"><span class="cut">${d}</span></span></span></button>`).join('')}</div>`).join('')}
+    <div class="box"><button class="it miss" data-a="logout"><span class="ib">${I('log-out')}</span><b>Se déconnecter</b></button></div></div>`);
   if (S.tab === 'status') return void ($('#list').innerHTML = h('Statuts', ib('type', 'newstory', 'Statut texte') + ib('camera', 'storyfile', 'Photo ou vidéo')) + `<div class="body">${stsHTML()}</div>`);
   if (S.tab === 'channels') { $('#list').innerHTML = h('Canaux', ib('plus', 'newchan', 'Créer un canal')) + `<div class="find">${I('search')}<input id="cq" type="search" placeholder="Chercher un canal" aria-label="Chercher un canal" value="${esc(S.cq)}"></div><div class="body" id="crows"></div>`; return crows(); }
   $('#list').innerHTML = h('Appels', ib('plus', 'newcall', 'Nouvel appel')) + '<div class="body" id="clog"></div>'; callRows();
 }
 const deleted = 'Message supprimé';
+// Les statuts des proches, en haut des discussions.
+function stsBar() {
+  const o = $('#sts'); if (!o) return; const mine = mySts().length, g = groups();
+  o.innerHTML = `<button data-a="${mine ? 'story' : 'newstory'}" data-v="${S.me.id}"><span class="ring ${mine ? '' : 'seen'}">${av(S.me.name, S.me.avatar_url, S.me.id)}${mine ? '' : `<i>${I('plus')}</i>`}</span><span class="cut" style="display:block">Mon statut</span></button>` + g.map(p => `<button data-a="story" data-v="${p.id}"><span class="ring ${p.items.every(x => x.seen) ? 'seen' : ''}">${av(p.name, p.avatar_url, p.id)}</span><span class="cut" style="display:block">${esc(p.name.split(' ')[0])}</span></button>`).join('');
+}
 function rows() {
   const o = $('#rows'); if (!o) return;
   if (!S.ready) return void (o.innerHTML = S.failed ? '<div class="empty"><p>Impossible de charger vos discussions.</p><button class="b sm" data-a="reload">Réessayer</button></div>' : '<div class="empty"><p class="mut" role="status">Chargement…</p></div>');
-  if (!S.convs.length) return void (o.innerHTML = '<div class="empty"><img src="/img/i-groupe.jpg" alt=""><h3>Invitez une première personne</h3><p class="mut">Envoyez-lui votre lien, ou cherchez son identifiant.</p><button class="b sm" data-a="copy">Copier mon lien</button><button class="b sm alt" data-a="new">Chercher quelqu’un</button></div>');
+  if (!S.convs.length) return void (o.innerHTML = '<div class="empty"><img src="/img/contacts.webp" alt=""><h3>Retrouvez vos proches</h3><p class="mut">Cherchez dans vos contacts, ou envoyez votre lien.</p><button class="b sm" data-a="contacts">Voir mes contacts</button><button class="b sm alt" data-a="copy">Copier mon lien</button></div>');
   const q = S.q.trim().toLowerCase();
   o.innerHTML = S.convs.filter(c => (S.filter === 'all' || (S.filter === 'new' ? c.unread > 0 : c.kind === 'group')) && title(c).toLowerCase().includes(q)).map(c => {
     const p = c.last_sender === S.me.id ? 'Vous : ' : c.kind === 'group' && c.last_sender ? (people(c.id).find(x => x.id === c.last_sender)?.name.split(' ')[0] || 'Ancien membre') + ' : ' : '';
-    const d = dayName(c.last_message_at), t = c.last_deleted ? deleted : c.last_body || c.last_file_type ? p + brief({ body: c.last_body, file_type: c.last_file_type, file_name: c.last_file_name }) : c.kind === 'group' ? 'Groupe créé, dites bonjour' : 'Dites bonjour';
+    const d = dayName(c.last_message_at), t = c.last_deleted ? deleted : c.last_body || c.last_file_type ? p + brief({ body: c.last_body, file_type: c.last_file_type, file_name: c.last_file_name, file_wave: c.last_file_wave }) : c.kind === 'group' ? 'Groupe créé, dites bonjour' : 'Dites bonjour';
     return `<button class="it" data-a="chat" data-v="${c.id}" ${S.chat === c.id ? 'aria-current="true"' : ''}>${pic(c)}<span class="grow"><span class="top"><b class="cut">${esc(title(c))}</b><time>${d === 'Aujourd’hui' ? hm(c.last_message_at) : d}</time></span><span class="sub"><span class="cut">${esc(t)}</span>${c.muted ? I('bell-off') : ''}${c.unread > 0 ? `<span class="n">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</span></span></button>`;
   }).join('') || '<div class="empty"><p class="mut">Aucune discussion ne correspond.</p></div>';
 }
@@ -203,13 +214,20 @@ function pane() {
   const c = S.tab === 'chats' && conv(S.chat), k = S.tab === 'channels' && chanOf(S.chan); $('#app').classList.toggle('open', !!(c || k));
   if (k) return chanPane(k);
   if (!c) {
-    const E = { status: ['groupe', 'Un moment, pendant 24 heures', 'Partagez une photo, une vidéo ou quelques mots avec les personnes à qui vous écrivez.', 'newstory', 'Ajouter un statut'], channels: ['canal', 'Faites passer le message', 'Un canal diffuse vos publications à tous ceux qui le suivent.', 'newchan', 'Créer un canal'], calls: ['appel', 'Se voir, même de loin', 'Appelez une personne ou tout un groupe, en audio ou en vidéo.', 'newcall', 'Démarrer un appel'] }[S.tab];
-    if (E) return void ($('#pane').innerHTML = `<div class="empty"><img src="/img/i-${E[0]}.jpg" alt=""><h2>${E[1]}</h2><p class="mut">${E[2]}</p><button class="b sm" data-a="${E[3]}">${E[4]}</button></div>`);
-    const [i, t, d] = S.tab === 'settings' ? ['appel', 'Break, partout avec vous', 'Installez l’application pour la retrouver sur votre écran d’accueil.'] : ['groupe', 'Choisissez une discussion', 'Ou réunissez tout le monde dans un groupe.'];
-    return void ($('#pane').innerHTML = `<div class="empty"><img src="/img/i-${i}.jpg" alt=""><h2>${t}</h2><p class="mut">${d}</p>${S.tab === 'settings' ? '<button class="b sm" data-a="install">Installer</button>' : '<button class="b sm" data-a="newgroup">Créer un groupe</button>'}</div>`);
+    const E = { status: ['statut', 'Un moment, pendant 24 heures', 'Partagez une photo, une vidéo ou quelques mots avec les personnes à qui vous écrivez.', 'newstory', 'Ajouter un statut'], channels: ['canal', 'Faites passer le message', 'Un canal diffuse vos publications à tous ceux qui le suivent.', 'newchan', 'Créer un canal'], calls: ['appel', 'Se voir, même de loin', 'Appelez une personne ou tout un groupe, en audio ou en vidéo.', 'newcall', 'Démarrer un appel'] }[S.tab];
+    if (E) return void ($('#pane').innerHTML = `<div class="empty"><img src="/img/${E[0]}.webp" alt=""><h2>${E[1]}</h2><p class="mut">${E[2]}</p><button class="b sm" data-a="${E[3]}">${E[4]}</button></div>`);
+    const [i, t, d] = S.tab === 'settings' ? ['profil', 'Break, partout avec vous', 'Installez l’application pour la retrouver sur votre écran d’accueil.'] : ['amis', 'Choisissez une discussion', 'Ou réunissez tout le monde dans un groupe.'];
+    return void ($('#pane').innerHTML = `<div class="empty"><img src="/img/${i}.webp" alt=""><h2>${t}</h2><p class="mut">${d}</p>${S.tab === 'settings' ? '<button class="b sm" data-a="install">Installer</button>' : '<button class="b sm" data-a="newgroup">Créer un groupe</button>'}</div>`);
   }
-  $('#pane').innerHTML = `<header class="bar">${ib('arrow-left', 'back', 'Retour').replace('"ib"', '"ib back"')}<button class="who" data-a="info" id="hd"></button>${ib('phone', 'call', 'Appel audio', c.id)}${ib('video', 'vcall', 'Appel vidéo', c.id)}${ib('ellipsis-vertical', 'info', 'Infos')}</header><div id="oncall"></div><div id="log" tabindex="0" aria-label="Messages"></div><div id="rep"></div><form id="comp" data-f="send">${ib('paperclip', 'attach', 'Joindre une photo, une vidéo ou un fichier')}<textarea id="txt" rows="1" maxlength="8000" placeholder="Votre message" aria-label="Votre message"></textarea><button class="ib go" aria-label="Envoyer">${I('send')}</button></form>`;
-  head(); log(); onCallBar();
+  $('#pane').innerHTML = `<header class="bar">${ib('arrow-left', 'back', 'Retour').replace('"ib"', '"ib back"')}<button class="who" data-a="info" id="hd"></button>${ib('phone', 'call', 'Appel audio', c.id)}${ib('video', 'vcall', 'Appel vidéo', c.id)}${ib('ellipsis-vertical', 'info', 'Infos')}</header><div id="oncall"></div><div id="log" tabindex="0" aria-label="Messages"></div><div id="rep"></div><div id="foot"></div>`;
+  foot(); head(); log(); onCallBar();
+}
+const COMP = ph => `<form id="comp" data-f="${ph[0]}">${ib('smile', 'emoji', 'Émojis')}<textarea id="txt" rows="1" maxlength="8000" placeholder="${ph[1]}" aria-label="${ph[1]}"></textarea>${ib('paperclip', 'attach', 'Joindre une photo, une vidéo ou un fichier')}${ph[0] === 'send' ? `<button type="button" class="ib go mic" data-a="voice" aria-label="Enregistrer un message vocal" title="Message vocal">${I('mic')}</button>` : ''}<button class="ib go ${ph[0] === 'send' ? 'send' : ''}" aria-label="${ph[0] === 'send' ? 'Envoyer' : 'Publier'}">${I('send')}</button></form><div id="emos"></div>`;
+// Bas de la discussion : écrire, ou dire pourquoi ce n'est pas possible.
+function foot() {
+  const o = $('#foot'), c = conv(S.chat); if (!o || !c || rec) return; const p = c.kind === 'direct' && other(c.id), b = p && S.blocks.some(x => x.id === p.id), k = S.set.suspended ? 'susp' : b ? 'bloc' : 'ok';
+  if (o.dataset.k === k) return; o.dataset.k = k;
+  o.innerHTML = k === 'ok' ? COMP(['send', 'Votre message']) : `<div class="stopb"><span class="grow">${b && k === 'bloc' ? `Vous avez bloqué ${esc(p.name)}.` : 'Votre compte est suspendu : vous pouvez lire, mais pas écrire.'}</span>${k === 'bloc' ? `<button class="follow" data-a="unblock" data-v="${p.id}">Débloquer</button>` : ''}</div>`;
 }
 function head() {
   const c = conv(S.chat), o = $('#hd'); if (!c || !o) return;
@@ -217,6 +235,7 @@ function head() {
   const sub = ty.length ? (c.kind === 'group' ? ty.join(', ') + (ty.length > 1 ? ' écrivent…' : ' écrit…') : 'Écrit…') : c.kind === 'group' ? n.length + (n.length > 1 ? ' membres' : ' membre') : S.online.has(other(c.id)?.id) ? 'En ligne' : other(c.id) ? '@' + other(c.id).handle : '';
   o.innerHTML = `${pic(c)}<span><b class="cut" style="display:block">${esc(title(c))}</b><span class="s mut cut" style="display:block" aria-live="polite">${esc(sub)}</span></span>`;
 }
+const jumbo = t => t.length < 40 && /^(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\p{Regional_Indicator}|[\u200d\ufe0f\s])+$/u.test(t) && t.replace(/[\u200d\ufe0f\s]/g, '').length <= 8;
 function linkify(t) { return esc(t).replace(/https?:\/\/(?:(?!&lt;|&gt;|&quot;|&#39;)[^\s])+/g, u => { const e = u.match(/[.,!?;:)]+$/)?.[0] || '', x = e ? u.slice(0, -e.length) : u; return `<a href="${x}" target="_blank" rel="noopener noreferrer nofollow">${x}</a>${e}`; }); }
 // Remplace le contenu en gardant les images déjà affichées, pour éviter tout clignotement.
 function swap(o, html) {
@@ -235,23 +254,25 @@ function log(keep) {
     const q = m.reply_to && (l.find(x => x.id === m.reply_to) || quotes.get(m.reply_to)), rs = Object.entries((m.reactions || []).reduce((a, r) => (a[r.emoji] = (a[r.emoji] || 0) + 1, a), {}));
     const seen = reads.length && reads.every(r => r >= new Date(m.created_at)), st = !mine || m.deleted_at ? '' : m.failed ? '' : m.pending ? (m.job && !m.sent ? '' : 'Envoi…') : `<span class="${seen ? 'read' : ''}" role="img" aria-label="${seen ? 'Lu' : 'Envoyé'}">${I(seen ? 'check-check' : 'check')}</span>`;
     return (nd ? `<div class="day">${d}</div>` : '') + `<div class="m ${mine ? 'me' : ''} ${first ? 'first' : ''} ${rs.length ? 'r' : ''} ${pictured(m) ? 'pic2' : ''}" data-m="${m.id}">${c.kind === 'group' && !mine && first ? `<div class="name">${esc(nameOf(m.sender_id))}</div>` : ''}
-      ${m.deleted_at ? `<i class="mut">${deleted}</i>` : `${m.reply_to ? `<button class="q" data-a="jump" data-v="${m.reply_to}" aria-label="Voir le message cité"><b>${esc(q ? nameOf(q.sender_id) : '')}</b><span class="cut" style="display:block">${esc(q ? brief(q) : 'Message')}</span></button>` : ''}${m.file_path ? media(m) : ''}${m.body ? `<span class="tx">${linkify(m.body)}</span>` : ''}`}
+      ${m.deleted_at ? `<i class="mut">${deleted}</i>` : `${m.reply_to ? `<button class="q" data-a="jump" data-v="${m.reply_to}" aria-label="Voir le message cité"><b>${esc(q ? nameOf(q.sender_id) : '')}</b><span class="cut" style="display:block">${esc(q ? brief(q) : 'Message')}</span></button>` : ''}${m.file_path ? media(m) : ''}${m.body ? `<span class="tx ${jumbo(m.body) ? 'jumbo' : ''}">${linkify(m.body)}</span>` : ''}`}
       <div class="h">${m.failed ? `<button class="miss" data-a="resend" data-v="${m.id}">Non envoyé, réessayer</button>` : hm(m.created_at) + ' ' + st}${m.deleted_at || m.pending || m.failed ? '' : `<button class="act rep" data-a="reply" data-v="${m.id}" aria-label="Répondre à ce message" title="Répondre">${I('reply')}</button><button class="act" data-a="act" data-v="${m.id}" aria-label="Actions sur le message">${I('smile')}</button>`}</div>${rs.length ? `<span class="re">${rs.map(([e, n]) => esc(e) + (n > 1 ? ' ' + n : '')).join(' ')}</span>` : ''}</div>`;
   }).join(''));
-  sign(l.flatMap(m => m.file_path && pictured(m) && shown(m) ? [[shown(m), m.file_r2]] : []));
+  sign(l.flatMap(m => m.file_path && pictured(m) && shown(m) ? [[shown(m), m.file_r2]] : m.file_wave ? [[m.file_path, m.file_r2]] : []));
+  if (vox.id) paintVoice();
   o.scrollTop = keep && !atEnd ? top : atEnd || !keep ? o.scrollHeight : top;
 }
 function replyBar() { const m = S.reply; $('#rep').innerHTML = m ? `<div class="row" style="padding:8px 12px 0;background:var(--bg)"><div class="q grow" style="margin:0"><b>Réponse à ${m.sender_id === S.me.id ? 'vous-même' : esc(people(S.chat).find(p => p.id === m.sender_id)?.name || 'un ancien membre')}</b><span class="cut" style="display:block">${esc(brief(m))}</span></div>${ib('x', 'unreply', 'Annuler la réponse')}</div>` : ''; }
-const grow = () => { const t = $('#txt'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 140) + 'px'; };
+const grow = () => { const t = $('#txt'); if (!t) return; $('#comp').classList.toggle('has', !!t.value.trim()); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 140) + 'px'; };
 
 async function openChat(id) {
+  if (rec) stopRec(false);
   S.tab = 'chats'; S.chat = id; S.reply = null; S.loadFail = false; draw(); openRoom(id);
   try { await load(id); if (S.chat === id) { log(); readNow(); if (matchMedia('(hover:none)').matches && !mem.get('geste') && S.msgs.get(id).some(m => m.sender_id !== S.me.id)) { mem.set('geste', '1'); toast('Glissez un message vers la droite pour y répondre'); } } } catch { if (S.chat === id) { S.loadFail = true; log(); } }
 }
 async function deliver(m) {
   m.pending = true; m.failed = false; if (S.chat === m.conversation_id) log();
   const { error } = await sb.from('messages').insert({ id: m.id, conversation_id: m.conversation_id, sender_id: m.sender_id, body: m.body, reply_to: m.reply_to, ...(m.file_path ? Object.fromEntries(FILE.map(k => [k, m[k]])) : {}) });
-  if (error && error.code !== '23505') { m.pending = false; m.failed = true; if (S.chat === m.conversation_id) log(); return; }
+  if (error && error.code !== '23505') { m.pending = false; m.failed = true; if (S.chat === m.conversation_id) log(); if (error.code === '42501') toast(conv(m.conversation_id)?.kind === 'direct' ? 'Cette personne ne reçoit pas vos messages' : 'Envoi refusé'); return; }
   try { merge(m.conversation_id, await run(sb.from('messages').select(MSG).eq('id', m.id))); } catch { m.pending = false; }
   if (S.chat === m.conversation_id) log(); soonRefresh();
 }
@@ -273,7 +294,7 @@ const MAX = 5 * 1024 ** 3, TTL = 4 * 3600, box = sb.storage.from('fichiers');
 const size = n => n < 1e3 ? n + ' o' : n < 1048576 ? Math.ceil(n / 1024) + ' Ko' : n < 1073741824 ? (n / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: n < 10485760 ? 1 : 0 }) + ' Mo' : (n / 1073741824).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' Go';
 const isPhoto = m => /^image\//.test(m.file_type || '') && !!m.file_w, isVideo = m => /^video\//.test(m.file_type || '');
 const pictured = m => !m.deleted_at && (isPhoto(m) || isVideo(m)), shown = m => !isVideo(m) ? m.file_path : m.file_w ? m.file_path + '.jpg' : null;
-const brief = m => m.body || (!m.file_type ? deleted : isVideo(m) ? 'Vidéo' : /^image\//.test(m.file_type) ? 'Photo' : m.file_name || 'Fichier');
+const brief = m => m.body || (!m.file_type ? deleted : m.file_wave ? 'Message vocal' : isVideo(m) ? 'Vidéo' : /^image\//.test(m.file_type) ? 'Photo' : m.file_name || 'Fichier');
 // Adresses temporaires : le stockage est privé.
 const urls = new Map(), ups = new Map();
 async function sign(items) {
@@ -291,6 +312,7 @@ function media(m) {
     const st = `aspect-ratio:${Math.min(1.8, Math.max(.75, (m.file_w || 4) / (m.file_h || 3))).toFixed(3)}`, v = isVideo(m);
     return `<button class="shot" data-a="view" data-v="${m.id}" aria-label="${v ? 'Lire la vidéo' : 'Agrandir la photo'}">${u ? `<img class="big" src="${esc(u)}" alt="" style="${st}">` : `<span class="big" style="${st}"></span>`}${v ? `<span class="play">${I('play')}</span><span class="len">${size(m.file_size)}</span>` : ''}</button>${up}`;
   }
+  if (m.file_wave) return voiceHTML(m) + up;
   return `<button class="doc" data-a="download" data-v="${m.id}" ${up ? 'disabled' : ''}><span class="play">${I('file')}</span><span class="grow"><b class="cut" style="display:block">${esc(m.file_name)}</b><span class="s">${size(m.file_size)}</span></span></button>${up}`;
 }
 const barHTML = m => `<div class="track"><i style="width:${m.p || 0}%"></i></div><div class="row s"><span class="grow" role="status">${m.failed ? 'Envoi interrompu' : m.paused ? 'En pause' : Math.floor(m.p || 0) + ' %'}</span>${m.failed ? '' : ib(m.paused ? 'play' : 'pause', 'pause', m.paused ? 'Reprendre' : 'Mettre en pause', m.id)}${ib('x', 'cancel', 'Annuler l’envoi', m.id)}</div>`;
@@ -301,7 +323,6 @@ async function r2(action, body) {
   const st = error.context?.status; let msg; try { msg = (await error.context.json()).message; } catch {}
   throw st >= 400 && st < 500 && msg ? { code: '22023', message: msg, status: st } : { message: st ? 'serveur' : 'fetch', status: st };
 }
-const nap = ms => new Promise(ok => setTimeout(ok, ms));
 // Envoi par morceaux de 8 Mo : une coupure ne fait perdre que les morceaux en cours, la pause garde le reste.
 function sender(m, x, on) {
   const path = m.file_path, total = x.blob.size; let turn = 0, live = new Map(), up = null, tags = [], urls2 = {}, thumbed = !x.thumb, opened = false;
@@ -386,7 +407,7 @@ const wait = new Map(); // statuts et publications pas encore en ligne
 const repaint = m => { if (!m.to || m.to.k === 'chat') { if (S.chat === m.conversation_id) log(true); } else if (m.to.k === 'status') { if (S.tab === 'status') list(); } else feed(); };
 async function publish(m) {
   m.pending = true; m.failed = false; repaint(m);
-  const st = m.to.k === 'status', row = { id: m.id, body: m.body || null, ...(m.file_path ? Object.fromEntries(FILE.filter(k => k !== 'file_r2').map(k => [k, m[k]])) : {}), ...(st ? { user_id: S.me.id, bg: m.bg || null } : { channel_id: m.to.id }) };
+  const st = m.to.k === 'status', row = { id: m.id, body: m.body || null, ...(m.file_path ? Object.fromEntries(FILE.slice(0, 6).map(k => [k, m[k]])) : {}), ...(st ? { user_id: S.me.id, bg: m.bg || null, font: m.font || null } : { channel_id: m.to.id }) };
   const { error } = await sb.from(st ? 'statuses' : 'posts').insert(row);
   if (error && error.code !== '23505') { m.pending = false; m.failed = true; toast(explain(error)); return repaint(m); }
   wait.delete(m.id); if (st) { toast('Statut publié'); await loadSts(); } else { await loadPosts(m.to.id); loadChans(); }
@@ -397,7 +418,7 @@ function upload(m) {
 }
 function prepare(x, body, reply) {
   const id = crypto.randomUUID(), ext = x.name.match(/\.([a-z0-9]{1,8})$/i)?.[1].toLowerCase(), to = chosen.to, path = `${to.id}/${S.me.id}/${id}${ext ? '.' + ext : ''}`;
-  const m = { id, to, conversation_id: to.k === 'chat' ? to.id : undefined, sender_id: S.me.id, body, reply_to: reply, created_at: new Date().toISOString(), reactions: [], file_path: path, file_name: shortName(x.name), file_type: x.type, file_size: x.blob.size, file_w: x.w || null, file_h: x.h || null, file_r2: true, p: 0 };
+  const m = { id, to, conversation_id: to.k === 'chat' ? to.id : undefined, sender_id: S.me.id, body, reply_to: reply, created_at: new Date().toISOString(), reactions: [], file_path: path, file_name: shortName(x.name), file_type: x.type, file_size: x.blob.size, file_w: x.w || null, file_h: x.h || null, file_r2: true, file_ms: x.ms || null, file_wave: x.wave || null, p: 0 };
   local(path, x.blob); if (x.thumb) local(path + '.jpg', x.thumb);
   m.job = sender(m, x, {
     progress: p => { m.p = p; bar(m); },
@@ -418,7 +439,7 @@ const ago = d => { const m = Math.max(0, Math.floor((Date.now() - new Date(d)) /
 async function loadSts() {
   const who = S.me?.id; if (!who) return;
   try { const l = await run(sb.rpc('status_feed')); if (S.me?.id !== who) return; S.sts = l.map(x => ({ ...x, file_r2: true })); S.stsFail = false; } catch { S.stsFail = !S.sts; }
-  rail(); if (S.tab === 'status' && !story) list();
+  rail(); if (!story) { if (S.tab === 'status') list(); stsBar(); }
 }
 const fresh24 = () => (S.sts || []).filter(x => new Date(x.expires_at) > Date.now());
 const mySts = () => fresh24().filter(x => x.user_id === S.me.id);
@@ -430,9 +451,9 @@ function stsHTML() {
   const part = (t, l, s) => l.length ? `<h3 class="sec">${t}</h3>` + l.map(p => row(p, s)).join('') : '';
   return `<button class="it" data-a="${mine.length ? 'story' : 'newstory'}" data-v="${S.me.id}"><span class="ring ${mine.length ? '' : 'seen'}">${av(S.me.name, S.me.avatar_url, S.me.id)}${mine.length ? '' : `<i>${I('plus')}</i>`}</span><span class="grow"><b>Mon statut</b><span class="sub">${mine.length ? `${mine.length} en ligne, ${views ? views + (views > 1 ? ' vues' : ' vue') : 'pas encore vu'}` : 'Il disparaît après 24 heures'}</span></span></button>
     ${waiting('status', S.me.id)}${part('Récents', g.filter(p => p.items.some(x => !x.seen)), 0)}${part('Déjà vus', g.filter(p => p.items.every(x => x.seen)), 1)}
-    ${S.stsFail ? '<div class="empty"><p>Statuts indisponibles.</p><button class="b sm" data-a="tab" data-v="status">Réessayer</button></div>' : !S.sts ? '<p class="mut" role="status" style="padding:12px 20px">Chargement…</p>' : g.length ? '' : '<p class="mut" style="padding:12px 20px">Les statuts de vos contacts s’afficheront ici. Vous voyez ceux des personnes qui vous ont écrit.</p>'}`;
+    ${S.stsFail ? '<div class="empty"><p>Statuts indisponibles.</p><button class="b sm" data-a="tab" data-v="status">Réessayer</button></div>' : !S.sts ? '<p class="mut" role="status" style="padding:12px 20px">Chargement…</p>' : g.length ? '' : '<div class="empty"><img src="/img/statut.webp" alt=""><h3>Partagez votre moment</h3><p class="mut">Les statuts des personnes qui vous écrivent s’afficheront ici pendant 24 heures.</p><button class="b sm" data-a="newstory">Ajouter un statut</button></div>'}`;
 }
-let story = null, color = '#E0315B'; // story : { who, n, order }
+let story = null, color = '#2B2FC2', police = 'unbounded'; // story : { who, n, order }
 const storyItems = () => story.who === S.me.id ? mySts() : groups().find(g => g.id === story.who)?.items || [];
 function openStory(who) {
   const mine = who === S.me.id, it = mine ? mySts() : groups().find(g => g.id === who)?.items; if (!it?.length) return toast('Ce statut n’est plus disponible');
@@ -442,9 +463,9 @@ function openStory(who) {
 async function drawStory() {
   const L = storyItems(), x = L[story.n]; if (!x) return $('#story').close();
   const me = story, n = story.n, mine = x.user_id === S.me.id, v = isVideo(x), p = mine ? S.me : x, views = Number(x.views || 0);
-  $('#story').innerHTML = `<div class="stage" style="background:${/^#[0-9A-F]{6}$/.test(x.bg) ? x.bg : '#22091F'}">${x.file_path ? '<div class="txt s" role="status">Chargement…</div>' : `<div class="txt">${esc(x.body)}</div>`}
+  $('#story').innerHTML = `<div class="stage" style="background:${/^#[0-9A-F]{6}$/.test(x.bg) ? x.bg : '#22091F'}">${x.file_path ? '<div class="txt s" role="status">Chargement…</div>' : `<div class="txt"><span style="${face(x.font)}">${esc(x.body)}</span></div>`}
     <div class="nav"><button data-a="sprev" aria-label="Précédent"></button><button data-a="snext" aria-label="Suivant"></button></div>
-    <div class="ov"><div class="bars">${L.map((_, j) => `<span class="${j < n ? 'done' : j === n ? 'now' : ''}"><i></i></span>`).join('')}</div><div class="row">${av(p.name, p.avatar_url, p.id === x.id ? x.user_id : p.id)}<span class="grow"><b class="cut" style="display:block">${mine ? 'Mon statut' : esc(x.name)}</b><span class="s">${ago(x.created_at)}</span></span>${v ? ib('mic-off', 'ssound', 'Couper ou remettre le son') : ''}${ib('x', 'sclose', 'Fermer')}</div></div>
+    <div class="ov"><div class="bars">${L.map((_, j) => `<span class="${j < n ? 'done' : j === n ? 'now' : ''}"><i></i></span>`).join('')}</div><div class="row">${av(p.name, p.avatar_url, p.id === x.id ? x.user_id : p.id)}<span class="grow"><b class="cut" style="display:block">${mine ? 'Mon statut' : esc(x.name)}</b><span class="s">${ago(x.created_at)}</span></span>${v ? ib('mic-off', 'ssound', 'Couper ou remettre le son') : ''}${mine ? '' : ib('flag', 'signaler', 'Signaler ce statut', 'status|' + x.id)}${ib('x', 'sclose', 'Fermer')}</div></div>
     <div class="ft">${x.file_path && x.body ? `<span>${esc(x.body)}</span>` : ''}${mine ? `<span class="row" style="justify-content:center"><button class="pill" data-a="viewers" data-v="${x.id}">${I('eye')} ${views ? views + (views > 1 ? ' vues' : ' vue') : 'Pas encore vu'}</button><button class="pill" data-a="delstory" data-v="${x.id}">${I('x')} Supprimer</button></span>` : `<form data-f="sreply"><input id="sr" maxlength="2000" placeholder="Répondre" aria-label="Répondre" autocomplete="off"><button class="ib" aria-label="Envoyer">${I('send')}</button></form>`}</div></div>`;
   const i = $('#story .now i'), ok = () => story === me && me.n === n && i.isConnected; i.style.animationPlayState = 'paused'; i.onanimationend = () => stepStory(1);
   const go = () => { if (ok()) { i.style.animationPlayState = ''; if (!mine && !x.seen) { x.seen = true; sb.from('status_views').insert({ status_id: x.id, user_id: S.me.id }).then(() => {}); } } };
@@ -462,7 +483,7 @@ function stepStory(d) {
   drawStory();
 }
 const holdStory = on => { const i = $('#story .now i'), v = $('#story video'); if (i) i.style.animationPlayState = on ? 'paused' : ''; if (v) on ? v.pause() : v.play().catch(() => {}); };
-$('#story').addEventListener('close', () => { $('#story').innerHTML = ''; story = null; if (S.me && !$('#app').hidden) { rail(); if (S.tab === 'status') { list(); loadSts(); } } });
+$('#story').addEventListener('close', () => { $('#story').innerHTML = ''; story = null; if (S.me && !$('#app').hidden) { rail(); if (S.tab === 'status') list(); loadSts(); } });
 $('#story').addEventListener('focusin', e => { if (e.target.id === 'sr') holdStory(true); });
 $('#story').addEventListener('focusout', e => { if (e.target.id === 'sr' && !e.target.value) holdStory(false); });
 $('#sheet').addEventListener('close', () => { if (story) holdStory(false); });
@@ -482,10 +503,10 @@ function crows() {
   const o = $('#crows'); if (!o) return;
   if (!S.chans) return void (o.innerHTML = S.chansFail ? '<div class="empty"><p>Canaux indisponibles.</p><button class="b sm" data-a="tab" data-v="channels">Réessayer</button></div>' : '<p class="mut" role="status" style="padding:12px 20px">Chargement…</p>');
   const q = S.cq.trim().toLowerCase(), l = S.chans.filter(c => c.name.toLowerCase().includes(q)), part = (t, x) => x.length ? `<h3 class="sec">${t}</h3>` + x.map(c => `<div class="it" ${S.chan === c.id ? 'aria-current="true"' : ''}><button class="row grow" data-a="chan" data-v="${c.id}">${av(c.name, c.avatar_url, c.id)}<span class="grow"><b class="cut" style="display:block">${esc(c.name)}</b><span class="sub"><span class="cut">${c.mine || !c.following || !(c.last_body || c.last_file_type) ? subs(c) : esc(brief({ body: c.last_body, file_type: c.last_file_type, file_name: c.last_file_name }))}</span></span></span>${c.unread > 0 ? `<span class="n">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</button>${c.mine || c.following ? '' : `<button class="follow" data-a="follow" data-v="${c.id}" aria-label="Suivre ${esc(c.name)}">Suivre</button>`}</div>`).join('') : '';
-  o.innerHTML = part('Mes canaux', l.filter(c => c.mine)) + part('Suivis', l.filter(c => c.following)) + part('À découvrir', l.filter(c => !c.mine && !c.following)) || `<div class="empty">${q ? '<p class="mut">Aucun canal ne porte ce nom.</p>' : '<img src="/img/i-canal.jpg" alt=""><h3>Créez le premier canal</h3><p class="mut">Vous publiez, vos abonnés lisent et réagissent.</p><button class="b sm" data-a="newchan">Créer un canal</button>'}</div>`;
+  o.innerHTML = part('Mes canaux', l.filter(c => c.mine)) + part('Suivis', l.filter(c => c.following)) + part('À découvrir', l.filter(c => !c.mine && !c.following)) || `<div class="empty">${q ? '<p class="mut">Aucun canal ne porte ce nom.</p>' : '<img src="/img/canal.webp" alt=""><h3>Créez le premier canal</h3><p class="mut">Vous publiez, vos abonnés lisent et réagissent.</p><button class="b sm" data-a="newchan">Créer un canal</button>'}</div>`;
 }
 function chanPane(c) {
-  $('#pane').innerHTML = `<header class="bar">${ib('arrow-left', 'back', 'Retour').replace('"ib"', '"ib back"')}<div class="who" id="ch"></div><span id="cf"></span>${ib('ellipsis-vertical', 'chaninfo', 'Options du canal')}</header><div class="feed" id="feed" tabindex="0" aria-label="Publications"></div>${c.mine ? `<form id="comp" data-f="post">${ib('paperclip', 'attach', 'Joindre une photo, une vidéo ou un fichier')}<textarea id="txt" rows="1" maxlength="8000" placeholder="Écrire à vos abonnés" aria-label="Votre publication"></textarea><button class="ib go" aria-label="Publier">${I('send')}</button></form>` : ''}`;
+  $('#pane').innerHTML = `<header class="bar">${ib('arrow-left', 'back', 'Retour').replace('"ib"', '"ib back"')}<div class="who" id="ch"></div><span id="cf"></span>${ib('ellipsis-vertical', 'chaninfo', 'Options du canal')}</header><div class="feed" id="feed" tabindex="0" aria-label="Publications"></div>${c.mine ? COMP(['post', 'Écrire à vos abonnés']) : ''}`;
   chanHead(); feed();
 }
 function chanHead() {
@@ -495,9 +516,9 @@ function chanHead() {
 }
 function feed() {
   const o = $('#feed'), c = chanOf(S.chan); if (!o || !c) return; const l = S.posts.get(c.id), top = o.scrollTop;
-  swap(o, `<img class="cover" src="/img/i-canal.jpg" alt=""><div class="in">${c.description ? `<p class="desc">${linkify(c.description)}</p>` : '<span></span>'}${waiting('chan', c.id)}
+  swap(o, `<img class="cover" src="/img/canal.webp" alt=""><div class="in">${c.description ? `<p class="desc">${linkify(c.description)}</p>` : '<span></span>'}${waiting('chan', c.id)}
     ${!l ? (S.loadFail ? `<div class="empty"><p>Publications indisponibles.</p><button class="b sm" data-a="chan" data-v="${c.id}">Réessayer</button></div>` : '<p class="mut" role="status">Chargement…</p>') : l.length ? '' : `<p class="mut">${c.mine ? 'Écrivez votre première publication ci-dessous.' : 'Rien de publié pour le moment.'}</p>`}
-    ${(l || []).map(p => `<article class="card">${p.file_path ? media(p) : ''}${p.body ? `<p class="tx">${linkify(p.body)}</p>` : ''}<div class="row"><button class="like" data-a="like" data-v="${p.id}" aria-pressed="${p.liked}" aria-label="J’aime">${I('heart')}${nf(p.likes)}</button><span class="grow s mut">${ago(p.created_at)}</span>${c.mine ? ib('x', 'delpost', 'Supprimer la publication', p.id) : ''}</div></article>`).join('')}
+    ${(l || []).map(p => `<article class="card">${p.file_path ? media(p) : ''}${p.body ? `<p class="tx">${linkify(p.body)}</p>` : ''}<div class="row"><button class="like" data-a="like" data-v="${p.id}" aria-pressed="${p.liked}" aria-label="J’aime">${I('heart')}${nf(p.likes)}</button><span class="grow s mut">${ago(p.created_at)}</span>${c.mine ? ib('trash-2', 'delpost', 'Supprimer la publication', p.id) : ib('flag', 'signaler', 'Signaler', 'post|' + p.id)}</div></article>`).join('')}
     ${S.postsMore.has(c.id) ? '<button class="b alt sm" data-a="moreposts" style="justify-self:center">Publications précédentes</button>' : ''}</div>`);
   sign((l || []).flatMap(m => m.file_path && pictured(m) && shown(m) ? [[shown(m), true]] : [])); o.scrollTop = top;
 }
@@ -548,7 +569,6 @@ async function setPhoto(url) {
 }
 
 /* ---------- Notifications ---------- */
-const mem = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const canPush = () => 'Notification' in window && 'PushManager' in window && !!navigator.serviceWorker;
@@ -577,7 +597,201 @@ function nudge() {
   const o = $('#nudge'); if (!o) return; const show = S.convs.length && !mem.get('notif') && (canPush() ? Notification.permission !== 'denied' : apple && !installed());
   o.innerHTML = show ? `<div class="nudge">${I('bell')}<span class="grow">Soyez prévenu des messages et des appels, même quand Break est fermé.</span><button class="follow" data-a="pushon">Activer</button>${ib('x', 'pushlater', 'Plus tard')}</div>` : '';
 }
-navigator.serviceWorker?.addEventListener('message', e => { const id = /[?&]m=([0-9a-f-]{36})/.exec(e.data?.open || '')?.[1]; if (!id) return; if (S.me && S.ready) { if (!call && conv(id) && S.chat !== id) { document.querySelectorAll('dialog[open]').forEach(d => d.close()); openChat(id); } } else store.set('ouvrir', id); });
+navigator.serviceWorker?.addEventListener('message', e => { const url = e.data?.open || '', id = /[?&]m=([0-9a-f-]{36})/.exec(url)?.[1], a = /[?&]ok=1/.test(url) && /[?&]a=([0-9a-f-]{36})/.exec(url)?.[1]; if (!id) return;
+  if (a) { if (call?.id === a && call.state === 'in') return void joinCall(a); store.set('repondre', a); if (S.ready) return void loadCalls(); } if (S.me && S.ready) { if (!call && conv(id) && S.chat !== id) { document.querySelectorAll('dialog[open]:not(#lock)').forEach(d => d.close()); openChat(id); } } else store.set('ouvrir', id); });
+
+/* ---------- Moi : réglages, blocages ---------- */
+async function loadMe() {
+  const who = S.me?.id; if (!who) return;
+  try { const [set, blocks] = await Promise.all([run(sb.rpc('my_settings')), run(sb.rpc('my_blocks'))]); if (S.me?.id !== who) return; S.set = set[0] || {}; S.blocks = blocks; foot(); if (S.tab === 'settings') list(); } catch {}
+}
+async function modSheet() {
+  const l = await run(sb.rpc('mod_reports')), kind = { user: 'Compte', message: 'Message', channel: 'Canal', post: 'Publication', status: 'Statut' };
+  sheet('Modération', l.map(r => `<div class="card" style="background:var(--soft)"><div><b>${kind[r.kind]} de ${esc(r.accused || 'compte supprimé')}</b> <span class="mut">${r.accused_handle ? '@' + esc(r.accused_handle) : ''}</span></div><p>${esc(REASONS.find(x => x[0] === r.reason)?.[1])}${r.details ? ' : ' + esc(r.details) : ''}</p>${r.excerpt ? `<div class="q" style="margin:0;background:var(--bg)">${esc(r.excerpt)}</div>` : ''}<p class="s mut">Signalé par ${esc(r.reporter || 'un ancien membre')}, ${ago(r.created_at).toLowerCase()}.${r.others > 0 ? ` ${r.others} autre${r.others > 1 ? 's' : ''} signalement${r.others > 1 ? 's' : ''} contre cette personne.` : ''}</p>
+    <div class="row" style="flex-wrap:wrap">${r.kind !== 'user' ? `<button class="follow" data-a="mod" data-v="${r.id}|supprimer">Supprimer</button>` : ''}${r.accused_id ? `<button class="follow on" style="background:var(--bg)" data-a="mod" data-v="${r.id}|${r.suspended ? 'retablir' : 'suspendre'}">${r.suspended ? 'Rétablir le compte' : 'Suspendre le compte'}</button>` : ''}<button class="follow on" style="background:var(--bg)" data-a="mod" data-v="${r.id}|classer">Classer sans suite</button></div></div>`).join('') || '<p class="mut">Aucun signalement à examiner.</p>');
+}
+
+/* ---------- Messages vocaux ---------- */
+let rec = null; // { r, stream, ac, levels, t0, tick, to, reply, send }
+const VMAX = 15 * 60e3, mmss = ms => Math.floor(ms / 6e4) + ':' + String(Math.floor(ms / 1e3) % 60).padStart(2, '0');
+// AAC se lit partout. À défaut (vieux Android), on enregistre comme on peut puis on convertit en WAV.
+const recType = () => { const ok = t => window.MediaRecorder?.isTypeSupported?.(t); return ok('audio/mp4;codecs=mp4a.40.2') ? 'audio/mp4;codecs=mp4a.40.2' : apple && ok('audio/mp4') ? 'audio/mp4' : ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg'].find(ok); };
+async function startRec() {
+  if (rec) return; if (call) return toast('Terminez d’abord votre appel'); const type = recType(), to = here(); if (!type || !navigator.mediaDevices) return toast('Ce navigateur ne sait pas enregistrer'); if (!to) return;
+  stopVoice(); const me = rec = { to, levels: [], reply: S.reply?.id || null };
+  try { me.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); }
+  catch { rec = null; return sheet('Micro bloqué', '<p>Autorisez le micro pour Break dans les réglages du téléphone ou du navigateur, puis réessayez.</p><button class="b" data-a="close">D’accord</button>'); }
+  if (rec !== me) return me.stream.getTracks().forEach(t => t.stop());
+  const chunks = []; me.r = new MediaRecorder(me.stream, { mimeType: type, audioBitsPerSecond: 48000 }); me.r.ondataavailable = e => e.data.size && chunks.push(e.data);
+  me.r.onstop = () => { const ms = me.ms || Date.now() - me.t0; closeRec(me); if (me.send) sendVoice(me, new Blob(chunks, { type: type.split(';')[0] }), ms); };
+  me.ac = new AudioContext(); me.ac.resume?.(); const an = me.ac.createAnalyser(); an.fftSize = 512; me.ac.createMediaStreamSource(me.stream).connect(an); const buf = new Uint8Array(an.fftSize);
+  me.r.start(1000); me.t0 = Date.now(); const o = $('#foot'); o.dataset.k = 'rec';
+  o.innerHTML = `<div id="comp">${ib('trash-2', 'recdrop', 'Supprimer l’enregistrement')}<div class="rec" role="status" aria-label="Enregistrement en cours"><span class="dot"></span><b id="rt0">0:00</b><span class="lv" id="lv" aria-hidden="true"></span></div><button type="button" class="ib go" data-a="recsend" aria-label="Envoyer le message vocal">${I('send')}</button></div>`;
+  me.tick = setInterval(() => {
+    an.getByteTimeDomainData(buf); let m = 0; for (const v of buf) m = Math.max(m, Math.abs(v - 128)); me.levels.push(Math.min(1, m / 90)); const t = Date.now() - me.t0;
+    if ($('#rt0')) $('#rt0').textContent = mmss(t); const lv = $('#lv'); if (lv) { const i = document.createElement('i'); i.style.height = 4 + me.levels.at(-1) * 28 + 'px'; lv.append(i); if (lv.childNodes.length > 70) lv.firstChild.remove(); }
+    if (t >= VMAX) { toast('Quinze minutes au maximum'); stopRec(true); }
+  }, 100); awake();
+}
+function closeRec(me) { clearInterval(me.tick); me.stream?.getTracks().forEach(t => t.stop()); me.ac?.close().catch(() => {}); if (rec === me) rec = null; const o = $('#foot'); if (o) { o.dataset.k = ''; foot(); } awake(); }
+function stopRec(send) { const me = rec; if (!me) return; if (!me.r) { rec = null; return; } me.ms = Date.now() - me.t0; me.send = send && me.ms > 700; if (send && !me.send) toast('Message trop court'); me.r.state !== 'inactive' ? me.r.stop() : closeRec(me); }
+// Quarante-huit niveaux de 0 à z : la petite vague affichée dans la discussion.
+const waveOf = l => { const n = 48, a = Array.from({ length: n }, (_, i) => { const p = l.slice(Math.floor(i * l.length / n), Math.max(Math.floor(i * l.length / n) + 1, Math.floor((i + 1) * l.length / n))); return p.length ? Math.max(...p) : 0; }), top = Math.max(.12, ...a); return a.map(v => Math.round(v / top * 35).toString(36)).join(''); };
+async function toWav(blob) {
+  const ac = new AudioContext(), a = await ac.decodeAudioData(await blob.arrayBuffer()); ac.close(); const n = Math.ceil(a.duration * 16000), off = new OfflineAudioContext(1, n, 16000), src = off.createBufferSource(); src.buffer = a; src.connect(off.destination); src.start();
+  const d = (await off.startRendering()).getChannelData(0), v = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, d[i])) * 32767, true); return new Blob([v], { type: 'audio/wav' });
+}
+async function sendVoice(me, blob, ms) {
+  if (!blob.size) return toast('Rien n’a été enregistré'); let name = 'Message vocal.m4a'; if (blob.type !== 'audio/mp4') try { blob = await toWav(blob); name = 'Message vocal.wav'; } catch { return toast('Enregistrement illisible, réessayez'); }
+  chosen = { to: me.to, list: [] }; const m = prepare({ name, type: blob.type, blob, ms: Math.max(1, Math.round(ms)), wave: waveOf(me.levels) }, null, me.reply); chosen = null; if (S.reply?.id === me.reply) { S.reply = null; replyBar(); } upload(m); if (S.chat === m.conversation_id) log();
+}
+// Un seul lecteur pour toute l'application : la lecture continue quand la discussion se redessine.
+const vox = { a: new Audio(), id: null, rate: 1 }; vox.a.preload = 'auto';
+const voiceHTML = m => `<div class="voice" data-voice="${m.id}" data-ms="${m.file_ms || 0}"><button class="play" data-a="vplay" data-v="${m.id}" aria-label="Écouter le message vocal">${I('play')}</button><span class="wv">${[...m.file_wave].map(c => `<i style="height:${12 + parseInt(c, 36) / 35 * 88}%"></i>`).join('')}<input type="range" min="0" max="1000" value="0" data-seek="${m.id}" aria-label="Position"></span><button class="rate" data-a="vrate" aria-label="Vitesse de lecture">${String(vox.rate).replace('.', ',')}×</button><span class="vt">${mmss(m.file_ms || 0)}</span></div>`;
+function paintVoice() {
+  document.querySelectorAll('[data-voice]').forEach(o => {
+    const on = o.dataset.voice === vox.id, ms = +o.dataset.ms || 1, at = on ? vox.a.currentTime * 1000 : 0, k = Math.min(1, at / ms), b = o.querySelector('.wv').children, play = on && !vox.a.paused;
+    if (o.dataset.on !== String(play)) { o.dataset.on = play; o.querySelector('.play').innerHTML = I(play ? 'pause' : 'play'); o.querySelector('.play').setAttribute('aria-label', play ? 'Mettre en pause' : 'Écouter le message vocal'); }
+    for (let i = 0; i < b.length - 1; i++) b[i].className = on && i / (b.length - 1) < k ? 'on' : ''; o.querySelector('.vt').textContent = mmss(on && at ? at : ms); if (document.activeElement !== b[b.length - 1]) b[b.length - 1].value = k * 1000; o.querySelector('.rate').textContent = String(vox.rate).replace('.', ',') + '×';
+  });
+}
+function playVoice(id, at) {
+  const m = msgOf(id), u = m && urls.get(m.file_path)?.url; if (!m) return; if (!u) { sign([[m.file_path, m.file_r2]]); return toast('Un instant, puis réessayez'); }
+  if (vox.id === id && at == null) return vox.a.paused ? vox.a.play().catch(voiceErr) : vox.a.pause();
+  if (vox.id !== id) { vox.a.src = u; vox.id = id; } if (at != null) { const go = () => { try { vox.a.currentTime = at; } catch {} }; vox.a.readyState ? go() : vox.a.addEventListener('loadedmetadata', go, { once: true }); } vox.a.playbackRate = vox.rate; vox.a.play().then(() => { vox.a.playbackRate = vox.rate; }).catch(voiceErr);
+}
+const voiceErr = e => { if (e?.name !== 'AbortError') toast('Ce message vocal ne se lit pas ici, téléchargez-le'); };
+const rateVoice = () => { vox.rate = { 1: 1.5, 1.5: 2, 2: 1 }[vox.rate]; vox.a.playbackRate = vox.rate; paintVoice(); };
+const stopVoice = () => { vox.a.pause(); vox.id = null; paintVoice(); };
+let voxT = null; ['play', 'pause', 'seeked'].forEach(x => vox.a.addEventListener(x, () => { clearInterval(voxT); if (!vox.a.paused) voxT = setInterval(paintVoice, 100); paintVoice(); }));
+vox.a.addEventListener('ended', () => { clearInterval(voxT); vox.id = null; paintVoice(); });
+document.addEventListener('input', e => { const id = e.target.dataset?.seek, m = id && msgOf(id); if (m) playVoice(id, e.target.value / 1000 * (m.file_ms || 0) / 1000); });
+
+/* ---------- Émojis ---------- */
+const TONES = ['', '🏻', '🏼', '🏽', '🏾', '🏿'], EICON = ['😀', '👋', '🌿', '🍔', '✈️', '⚽', '💡', '❤️', '🏁']; let emojiData = null, emojiJob = null;
+const plain = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/œ/g, 'oe').replace(/æ/g, 'ae');
+// Écarte les émojis trop récents pour ce téléphone : ils s'afficheraient comme un carré vide.
+function drawable() {
+  const c = document.createElement('canvas'); c.width = c.height = 24; const g = c.getContext('2d', { willReadFrequently: true }); g.font = '18px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif'; g.textBaseline = 'top';
+  // Un vrai émoji est en couleurs ; le carré de remplacement est d'une seule teinte.
+  const w = g.measureText('😀').width; return t => { if (g.measureText(t).width >= w * 1.5) return false; g.clearRect(0, 0, 24, 24); g.fillText(t, 0, 2); const d = g.getImageData(0, 0, 24, 24).data; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 60 && Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]) > 24) return true; return false; };
+}
+const loadEmojis = () => emojiData ? Promise.resolve(emojiData) : (emojiJob ||= fetch('/emoji.json').then(r => { if (!r.ok) throw { message: 'fetch' }; return r.json(); }).then(d => { const ok = drawable(); return emojiData = d.map(([n, l]) => [n, l.filter(x => x[2] < 14 || ok(x[0]))]); }).catch(() => { emojiJob = null; throw { message: 'fetch' }; }));
+async function emojiPanel(host, pick) {
+  host.innerHTML = '<div class="emos"><p class="mut" role="status" style="padding:20px">Chargement…</p></div>'; const data = await loadEmojis(); if (!host.isConnected) return;
+  let tone = +mem.get('teinte') || 0; const recent = () => { try { return JSON.parse(mem.get('emojis') || '[]').slice(0, 32); } catch { return []; } };
+  const e = x => { const t = tone && x[3] ? x[3][tone - 1] : x[0]; return `<button type="button" data-e="${t}" title="${esc(x[1].split(' ').slice(0, 4).join(' '))}">${t}</button>`; };
+  const grid = q => { if (q) { const w = plain(q).split(/\s+/).filter(Boolean), l = data.flatMap(g => g[1]).filter(x => w.every(k => x[1].includes(k))).sort((a, b) => b[1].startsWith(w[0]) - a[1].startsWith(w[0])); return l.length ? `<div>${l.slice(0, 240).map(e).join('')}</div>` : '<p class="mut" style="padding:16px">Aucun émoji trouvé.</p>'; } const r = recent(); return (r.length ? `<section style="content-visibility:visible"><h3>Récents</h3><div>${r.map(t => `<button type="button" data-e="${esc(t)}">${esc(t)}</button>`).join('')}</div></section>` : '') + data.map(([n, l], i) => `<section data-g="${i}"><h3>${n}</h3><div>${l.map(e).join('')}</div></section>`).join(''); };
+  host.innerHTML = `<div class="emos"><div class="find">${I('search')}<input type="search" placeholder="Chercher un émoji" aria-label="Chercher un émoji"><button type="button" class="ib" data-tone aria-label="Couleur de peau">${'👋' + TONES[tone]}</button></div><div class="etabs">${EICON.map((x, i) => `<button type="button" data-tab="${i}" aria-label="${data[i][0]}">${x}</button>`).join('')}</div><div class="egrid">${grid('')}</div></div>`;
+  const g = host.querySelector('.egrid'), f = host.querySelector('input'); f.oninput = () => { g.innerHTML = grid(f.value); g.scrollTop = 0; }; f.onkeydown = k => { if (k.key === 'Enter') k.preventDefault(); };
+  host.onclick = k => { const b = k.target.closest('button'); if (!b) return; if (b.dataset.e) { const t = b.dataset.e; mem.set('emojis', JSON.stringify([t, ...recent().filter(x => x !== t)].slice(0, 32))); pick(t); } else if (b.dataset.tab) { f.value = ''; g.innerHTML = grid(''); const o = g.querySelector(`[data-g="${b.dataset.tab}"]`); g.scrollTop = o.offsetTop - g.offsetTop; host.querySelectorAll('.etabs button').forEach(x => x.setAttribute('aria-current', x === b)); } else if ('tone' in b.dataset) { tone = (tone + 1) % 6; mem.set('teinte', tone); b.textContent = '👋' + TONES[tone]; g.innerHTML = grid(f.value); } };
+}
+function toggleEmojis(id) {
+  const t = document.getElementById(id), host = $(id === 'sx' ? '#emosx' : '#emos'); if (!t || !host) return; if (host.innerHTML) { host.innerHTML = ''; if (!apple) t.focus(); return; } t.blur();
+  return emojiPanel(host, e => { const a = t.selectionStart ?? t.value.length, b = t.selectionEnd ?? a; if (t.maxLength > 0 && t.value.length + e.length > t.maxLength) return; t.value = t.value.slice(0, a) + e + t.value.slice(b); t.selectionStart = t.selectionEnd = a + e.length; if (id === 'txt') grow(); });
+}
+document.addEventListener('focusin', e => { if (e.target.id === 'txt' && matchMedia('(hover:none)').matches && $('#emos')) $('#emos').innerHTML = ''; });
+
+/* ---------- Contacts ---------- */
+let found = null; // empreinte -> personne inscrite
+const book = () => { try { return JSON.parse(mem.get('contacts') || '[]'); } catch { return []; } };
+const digits = t => { const d = String(t).replace(/[^\d+]/g, ''); return d.startsWith('+') ? d.slice(1) : d.startsWith('00') ? d.slice(2) : ''; };
+const sha = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
+async function addContacts(l) {
+  const m = new Map(book().map(c => [plain(c.n) + '|' + (c.e[0] || c.t[0] || ''), c])); l.forEach(c => { const n = String(c.n || c.e[0] || c.t[0] || '').trim().slice(0, 80), e = [...new Set(c.e.map(x => String(x).trim().toLowerCase()).filter(x => /^\S+@\S+\.\S+$/.test(x)))].slice(0, 5), t = [...new Set(c.t.map(x => String(x).trim()).filter(x => x.replace(/\D/g, '').length >= 5))].slice(0, 5); if (n && (e.length || t.length)) m.set(plain(n) + '|' + (e[0] || t[0]), { n, e, t }); });
+  const all = [...m.values()].sort((a, b) => a.n.localeCompare(b.n, 'fr')).slice(0, 5000); mem.set('contacts', JSON.stringify(all)); found = null; await contactSheet(); toast(l.length ? l.length + (l.length > 1 ? ' contacts ajoutés' : ' contact ajouté') : 'Aucun contact choisi');
+}
+async function matchBook(l) {
+  if (found) return found; const keys = new Map(); for (const c of l) { for (const e of c.e) keys.set(await sha('mail:' + e), c); for (const t of c.t) { const d = digits(t); if (d) keys.set(await sha('tel:' + d), c); } }
+  const k = [...keys.keys()], out = new Map(); for (let i = 0; i < k.length; i += 3000) (await run(sb.rpc('match_contacts', { p_keys: k.slice(i, i + 3000) }))).forEach(p => out.set(keys.get(p.key).n + '|' + (keys.get(p.key).e[0] || keys.get(p.key).t[0]), p)); return found = out;
+}
+async function contactSheet(q = '') {
+  const l = book(), pick = 'contacts' in navigator && 'ContactsManager' in window, src = `<div class="box" style="margin:0">${pick ? `<button class="it" data-a="phonebook"><span class="ib">${I('smartphone')}</span><span class="grow"><b>Contacts du téléphone</b><span class="sub">Vous choisissez lesquels</span></span></button>` : ''}<button class="it" data-a="gcontacts"><span class="ib">${I('mail')}</span><span class="grow"><b>Contacts Google</b><span class="sub">Avec votre compte Google</span></span></button><button class="it" data-a="vcard"><span class="ib">${I('upload')}</span><span class="grow"><b>Fichier de contacts</b><span class="sub">Format .vcf</span></span></button></div>`;
+  const find = `<label class="opt" style="display:flex"><span class="grow">Mes contacts peuvent me retrouver<span class="s mut" style="display:block;font-weight:400">Avec l’adresse e-mail de mon compte</span></span><input type="checkbox" id="findme" ${S.set.findable === false ? '' : 'checked'}></label>`;
+  if (!l.length) return sheet('Mes contacts', `<div class="center"><div class="empty" style="padding:0"><img src="/img/contacts.webp" alt=""></div><p>Voyez lesquels de vos proches sont déjà sur Break, et invitez les autres.</p></div>${src}${!pick && apple ? '<p class="s mut">Sur iPhone, Apple ne laisse pas une application web lire le carnet d’adresses. Dans Contacts, ouvrez une liste, choisissez Exporter, puis ouvrez ici le fichier .vcf.</p>' : ''}${find}<p class="s mut">Vos contacts restent sur cet appareil. Break n’envoie que des empreintes chiffrées, comparées puis oubliées.</p>`);
+  sheet('Mes contacts', '<p class="mut" role="status">Recherche de vos proches…</p>'); let m; try { m = await matchBook(l); } catch (e) { m = new Map(); toast(explain(e)); } if (!$('#sheet').open) return;
+  const on = l.map((c, i) => [c, i, m.get(c.n + '|' + (c.e[0] || c.t[0]))]), yes = on.filter(x => x[2]), no = on.filter(x => !x[2]);
+  sheet('Mes contacts', `<input id="cf" type="search" placeholder="Chercher un nom" aria-label="Chercher un nom">${yes.length ? `<h3>Sur Break</h3><div>${yes.map(([c, , p]) => `<button class="opt" data-n="${esc(plain(c.n + ' ' + p.name))}" data-a="direct" data-v="${p.id}">${av(p.name, p.avatar_url, p.id)}<span class="grow"><b class="cut" style="display:block">${esc(c.n)}</b><span class="s mut">@${esc(p.handle)}</span></span><span class="follow" style="display:grid;place-items:center">Écrire</span></button>`).join('')}</div>` : '<p class="mut">Aucun de vos contacts n’est encore sur Break. Invitez-les.</p>'}
+    ${no.length ? `<h3>À inviter</h3><div style="max-height:38dvh;overflow:auto">${no.slice(0, 1500).map(([c, i]) => `<div class="opt" data-n="${esc(plain(c.n))}">${av(c.n, null, c.n)}<span class="grow"><b class="cut" style="display:block">${esc(c.n)}</b><span class="s mut cut" style="display:block">${esc(c.t[0] || c.e[0])}</span></span><button class="follow on" data-a="invit" data-v="${i}">Inviter</button></div>`).join('')}</div>` : ''}<h3>Ajouter d’autres contacts</h3>${src}${find}<button class="b alt" data-a="forgetcontacts">Oublier ces contacts</button>`);
+  $('#cf').oninput = e => { const k = plain(e.target.value.trim()); document.querySelectorAll('#sheet [data-n]').forEach(o => { o.style.display = o.dataset.n.includes(k) ? '' : 'none'; }); };
+}
+async function fromPhone() { const has = await navigator.contacts.getProperties(), l = await navigator.contacts.select(['name', 'email', 'tel'].filter(x => has.includes(x)), { multiple: true }); if (l.length) await addContacts(l.map(c => ({ n: c.name?.[0], e: c.email || [], t: c.tel || [] }))); }
+function fromFile() {
+  input.accept = '.vcf,text/vcard,text/x-vcard'; input.multiple = false; input.value = ''; input.onchange = async () => { const f = input.files[0]; if (!f) return; if (f.size > 20e6) return toast('Ce fichier est trop lourd'); const l = parseCards(await f.text()); l.length ? await addContacts(l) : toast('Aucun contact dans ce fichier'); }; input.click();
+}
+function parseCards(t) {
+  const qp = (v, on) => { if (!on) return v; try { return decodeURIComponent(v.replace(/=\n/g, '').replace(/=([0-9A-F]{2})/gi, '%$1')); } catch { return v; } }, un = v => v.replace(/\\n/gi, ' ').replace(/\\([,;\\])/g, '$1').trim();
+  return t.replace(/\r\n?/g, '\n').replace(/=\n(?=[^\n]*(?:=|\n))/g, '').replace(/\n[ \t]/g, '').split(/BEGIN:VCARD/i).slice(1).map(c => { const o = { n: '', e: [], t: [] }; c.split('\n').forEach(l => { const m = /^(?:[\w-]+\.)?([A-Z]+)((?:;[^:]*)?):(.*)$/i.exec(l); if (!m) return; const k = m[1].toUpperCase(), v = un(qp(m[3], /QUOTED-PRINTABLE/i.test(m[2]))); if (!v) return; if (k === 'FN') o.n = v; else if (k === 'N' && !o.n) o.n = v.split(';').slice(0, 2).reverse().join(' ').trim(); else if (k === 'EMAIL') o.e.push(v); else if (k === 'TEL') o.t.push(v.replace(/^tel:/i, '')); }); return o; }).filter(o => o.e.length || o.t.length);
+}
+// Google demande son accord à la personne, puis la ramène ici avec un accès de courte durée, jamais enregistré par Break.
+async function fromGoogle() {
+  const { data } = await sb.auth.getSession(), mail = data.session?.user?.email; mem.set('google-contacts', String(Date.now()));
+  await run(sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + '/', scopes: 'https://www.googleapis.com/auth/contacts.readonly', queryParams: { prompt: 'consent', include_granted_scopes: 'true', ...(mail ? { login_hint: mail } : {}) } } }));
+}
+async function googleBack() {
+  const t = +mem.get('google-contacts'); if (!t) return; mem.set('google-contacts', null); if (Date.now() - t > 10 * 6e4) return;
+  if (!gtoken) return toast('Google n’a pas donné accès aux contacts'); sheet('Mes contacts', '<p class="mut" role="status">Lecture de vos contacts Google…</p>'); const l = []; let page = '';
+  try { do { const r = await fetch('https://people.googleapis.com/v1/people/me/connections?personFields=names,emailAddresses,phoneNumbers&pageSize=1000' + (page ? '&pageToken=' + encodeURIComponent(page) : ''), { headers: { Authorization: 'Bearer ' + gtoken } }); if (!r.ok) throw { status: r.status }; const d = await r.json(); (d.connections || []).forEach(p => l.push({ n: p.names?.[0]?.displayName, e: (p.emailAddresses || []).map(x => x.value), t: (p.phoneNumbers || []).map(x => x.canonicalForm || x.value) })); page = d.nextPageToken; } while (page && l.length < 5000); }
+  catch (e) { gtoken = ''; return sheet('Contacts Google indisponibles', `<p>${e.status === 403 || e.status === 401 ? 'Google n’a pas autorisé la lecture de vos contacts. Réessayez en cochant la case « Voir vos contacts ».' : 'Google ne répond pas. Vérifiez votre réseau et réessayez.'}</p><button class="b" data-a="gcontacts">Réessayer</button>`); }
+  gtoken = ''; await addContacts(l);
+}
+let gtoken = '';
+async function inviteOne(i) {
+  const c = book()[i]; if (!c) return; const text = `Rejoins-moi sur Break pour discuter et s’appeler : ${location.origin}/?u=${S.me.handle}`, a = document.createElement('a');
+  if (c.t[0] && matchMedia('(hover:none)').matches) a.href = `sms:${c.t[0].replace(/[^\d+]/g, '')}${apple ? '&' : '?'}body=${encodeURIComponent(text)}`; else if (c.e[0]) a.href = `mailto:${encodeURIComponent(c.e[0])}?subject=${encodeURIComponent('Rejoins-moi sur Break')}&body=${encodeURIComponent(text)}`; else return copy(text, 'Invitation copiée'); a.click();
+}
+
+/* ---------- Verrou : code, mot de passe, empreinte ou visage ---------- */
+const LOCK = {
+  on: false, buf: '', away: 0, busy: false,
+  cfg() { try { return JSON.parse(mem.get('verrou') || 'null'); } catch { return null; } }, save(x) { mem.set('verrou', JSON.stringify({ ...this.cfg(), ...x })); this.sheet(); if (S.tab === 'settings') list(); },
+  async derive(secret, salt) { const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), 'PBKDF2', false, ['deriveBits']); return btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: Uint8Array.from(atob(salt), c => c.charCodeAt(0)), iterations: 210000 }, k, 256)))); },
+  rnd: n => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(n)))),
+  start() {
+    const c = this.cfg(); if (c) { this.show(); openApp(true); } else openApp();
+    document.addEventListener('visibilitychange', () => { const c = this.cfg(); if (!c || !S.me) return; if (document.hidden) { this.away = Date.now(); if (!c.delay && !call && !this.busy) this.show(); } else { if (!this.on && !call && this.away && Date.now() - this.away >= c.delay * 1000) this.show(); if (this.on) this.auto(); } });
+    document.addEventListener('keydown', e => { if (!this.on || this.cfg()?.kind !== 'code' || $('#call').open) return; if (/^\d$/.test(e.key)) this.key(e.key); else if (e.key === 'Backspace') this.key('x'); });
+  },
+  show() { if (this.on) return; this.on = true; this.buf = ''; stopVoice(); this.draw(); $('#lock').showModal(); this.auto(); },
+  auto() { if (this.cfg()?.bio && !document.hidden) this.bio(true); },
+  draw(bad) {
+    const c = this.cfg(); if (!c) return; const n = c.len || 4;
+    $('#lock').innerHTML = `<div><img src="/icons/icon.svg" alt=""><h2 id="lkt">${c.kind === 'code' ? 'Entrez votre code' : 'Entrez votre mot de passe'}</h2><p id="lkm" role="alert">${bad || ''}</p>${c.kind === 'code' ? `<div class="dots ${bad ? 'bad' : ''}" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i class="${i < this.buf.length ? 'on' : ''}"></i>`).join('')}</div><div class="pad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(k => `<button data-a="vkey" data-v="${k}">${k}</button>`).join('')}${c.bio ? `<button class="none" data-a="vbiogo" aria-label="Empreinte ou visage">${I('fingerprint')}</button>` : '<span></span>'}<button data-a="vkey" data-v="0">0</button><button class="none" data-a="vkey" data-v="x" aria-label="Effacer">${I('delete')}</button></div>` : `<form data-f="verroumdp" class="${bad ? 'bad' : ''}"><input id="lkp" type="password" autocomplete="current-password" placeholder="Mot de passe" aria-label="Mot de passe"><button class="b">Déverrouiller</button></form>${c.bio ? `<button class="pill" data-a="vbiogo">${I('fingerprint')} Empreinte ou visage</button>` : ''}`}<button class="s" style="min-height:44px;text-decoration:underline" data-a="vforgot">Code ou mot de passe oublié</button></div>`;
+  },
+  wait() { const f = JSON.parse(mem.get('verrou-essais') || '{"n":0,"t":0}'); return Math.ceil((f.t - Date.now()) / 1000); },
+  async check(v) {
+    const w = this.wait(); if (w > 0) { this.buf = ''; return this.draw(`Trop d’essais. Réessayez dans ${dur(w)}.`); } const c = this.cfg();
+    if (await this.derive(v, c.salt) === c.hash) return this.open(); const f = JSON.parse(mem.get('verrou-essais') || '{"n":0,"t":0}'); f.n++; f.t = f.n >= 5 ? Date.now() + Math.min(3600, 30 * 2 ** (f.n - 5)) * 1000 : 0; mem.set('verrou-essais', JSON.stringify(f)); try { navigator.vibrate?.(200); } catch {} this.buf = ''; this.draw(f.t ? `Trop d’essais. Réessayez dans ${dur(this.wait())}.` : 'Ce n’est pas le bon. Réessayez.');
+  },
+  open() { mem.set('verrou-essais', null); this.on = false; this.buf = ''; this.away = 0; $('#lock').close(); $('#lock').innerHTML = ''; if (S.me) catchUp(); },
+  async key(k) { if (this.checking) return; const n = this.cfg().len || 4; if (k === 'x') this.buf = this.buf.slice(0, -1); else if (this.buf.length < n) this.buf += k; document.querySelectorAll('.dots i').forEach((o, i) => { o.className = i < this.buf.length ? 'on' : ''; }); if (this.buf.length === n) { this.checking = true; try { await this.check(this.buf); } finally { this.checking = false; } } },
+  tryPass() { return this.check($('#lkp').value); },
+  // L'appareil vérifie lui-même l'empreinte ou le visage ; Break ne reçoit que « c'est bien vous ».
+  async bio(quiet) {
+    if (this.busy) return; this.busy = true;
+    try { const a = await navigator.credentials.get({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), allowCredentials: [{ type: 'public-key', id: Uint8Array.from(atob(this.cfg().bio), c => c.charCodeAt(0)), transports: ['internal'] }], userVerification: 'required', timeout: 60000 } }); if (new Uint8Array(a.response.authenticatorData)[32] & 4 && this.on) this.open(); }
+    catch { if (!quiet) toast('Non reconnu, utilisez votre code'); } finally { this.busy = false; }
+  },
+  async toggleBio() {
+    if (this.cfg().bio) return this.save({ bio: null }); if (!await window.PublicKeyCredential?.isUserVerifyingPlatformAuthenticatorAvailable?.()) return toast('Cet appareil n’a pas d’empreinte ou de visage enregistré'); this.busy = true;
+    try { const k = await navigator.credentials.create({ publicKey: { challenge: crypto.getRandomValues(new Uint8Array(32)), rp: { name: 'Break' }, user: { id: crypto.getRandomValues(new Uint8Array(16)), name: 'Verrou de Break', displayName: 'Verrou de Break' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' }, timeout: 60000 } }); this.save({ bio: btoa(String.fromCharCode(...new Uint8Array(k.rawId))) }); toast('Empreinte ou visage activé'); }
+    catch { toast('L’activation a été annulée'); } finally { this.busy = false; }
+  },
+  sheet() {
+    const c = this.cfg(); if (!c) return sheet('Verrouiller Break', `<p>Break demandera votre code à l’ouverture. Vous pourrez ensuite ajouter l’empreinte ou le visage.</p><div class="box" style="margin:0"><button class="it" data-a="vkind" data-v="code"><span class="ib">${I('hash')}</span><span class="grow"><b>Code à chiffres</b><span class="sub">4 à 6 chiffres</span></span></button><button class="it" data-a="vkind" data-v="mdp"><span class="ib">${I('key-round')}</span><span class="grow"><b>Mot de passe</b><span class="sub">Lettres, chiffres et signes</span></span></button></div>`);
+    sheet('Verrouiller Break', `<button class="opt" data-a="vbio" aria-pressed="${!!c.bio}">${I('fingerprint')}<span class="grow"><b style="display:block">Empreinte ou visage</b><span class="s mut">${c.bio ? 'Activé sur cet appareil' : 'Déverrouiller plus vite'}</span></span><span class="follow ${c.bio ? 'on' : ''}" style="display:grid;place-items:center">${c.bio ? 'Désactiver' : 'Activer'}</span></button><h3>Verrouiller après</h3><div class="seg">${[[0, 'Aussitôt'], [60, '1 min'], [300, '5 min'], [3600, '1 h']].map(([d, n]) => `<button data-a="vdelay" data-v="${d}" aria-pressed="${c.delay === d}">${n}</button>`).join('')}</div><button class="b alt" data-a="vkind" data-v="${c.kind}">Changer ${c.kind === 'code' ? 'le code' : 'le mot de passe'}</button><button class="b alt" data-a="voff">Ne plus verrouiller</button><p class="s mut">Le verrou protège Break sur cet appareil seulement. Les appels peuvent être pris sans déverrouiller.</p>`);
+  },
+  ask: k => k === 'code' ? 'type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off"' : 'type="password" maxlength="100" autocomplete="new-password"',
+  form(k) { const c = this.cfg(); sheet(k === 'code' ? 'Choisir un code' : 'Choisir un mot de passe', `<form data-f="verrou"><input type="hidden" id="vk" value="${k}">${c ? `<label>Actuel<input id="v0" ${this.ask(c.kind)}></label>` : ''}<label>${k === 'code' ? 'Nouveau code, 4 à 6 chiffres' : 'Nouveau mot de passe, 6 caractères au moins'}<input id="v1" ${this.ask(k)}></label><label>Encore une fois<input id="v2" ${this.ask(k)}></label><button class="b">Activer le verrou</button></form><p class="s mut">Si vous l’oubliez, il faudra vous reconnecter à votre compte.</p>`); $('#sheet input:not([type=hidden])')?.focus(); },
+  async good() { const c = this.cfg(); return !c || await this.derive($('#v0').value, c.salt) === c.hash; },
+  async create() { const k = $('#vk').value, v = $('#v1').value; if (!await this.good()) return toast('Le code ou mot de passe actuel est faux'); if (k === 'code' ? !/^\d{4,6}$/.test(v) : v.length < 6) return toast(k === 'code' ? 'Choisissez 4 à 6 chiffres' : 'Choisissez au moins 6 caractères'); if (v !== $('#v2').value) return toast('Les deux saisies sont différentes'); const salt = this.rnd(16); this.save({ kind: k, len: v.length, salt, hash: await this.derive(v, salt), delay: this.cfg()?.delay ?? 60 }); toast('Verrou activé'); },
+  offForm() { const c = this.cfg(); sheet('Ne plus verrouiller ?', `<form data-f="verrouoff"><label>${c.kind === 'code' ? 'Votre code' : 'Votre mot de passe'}<input id="v0" ${this.ask(c.kind)}></label><button class="b">Retirer le verrou</button></form>`); $('#v0').focus(); },
+  async off() { if (!await this.good()) return toast('Ce n’est pas le bon'); mem.set('verrou', null); $('#sheet').close(); if (S.tab === 'settings') list(); toast('Verrou retiré'); },
+  forgot() { $('#lock').innerHTML = '<div><h2>Se reconnecter ?</h2><p style="max-width:320px">Pour retirer le verrou, Break va vous déconnecter de cet appareil. Vos messages restent sur votre compte : vous les retrouverez en vous reconnectant.</p><button class="b" style="max-width:300px" data-a="vforgotok">Me déconnecter</button><button class="pill" data-a="vback">Revenir au verrou</button></div>'; },
+  async wipe() { mem.set('contacts', null); await A.logout(); mem.set('verrou', null); this.open(); },
+};
 
 /* ---------- Appels ---------- */
 const CAM = { resolution: { width: 1280, height: 720, frameRate: 30 } }, RING = 45;
@@ -599,7 +813,8 @@ function watchCalls() {
   const n = S.calls.find(x => !x.ended_at && x.started_by !== S.me.id && !x.joined && !x.declined && x.age < RING && conv(x.conversation_id) && !conv(x.conversation_id).muted);
   if (!n || n.id === call?.id) return;
   if (call) { if (call.told !== n.id) { call.told = n.id; toast(`${title(conv(n.conversation_id))} vous appelle aussi`); } return; }
-  call = { id: n.id, conv: n.conversation_id, video: n.video, state: 'in' }; drawCall(); ring(true);
+  if (store.get('repondre') === n.id) { store.set('repondre', null); return void joinCall(n.id); }
+  call = { id: n.id, conv: n.conversation_id, video: n.video, state: 'in' }; drawCall(); ring(true); livekit().catch(() => {});
   call.timer = setTimeout(() => { if (call?.id === n.id && call.state === 'in') { endCall(); toast('Appel manqué'); } }, (RING - n.age) * 1000);
 }
 function callRows() {
@@ -609,7 +824,7 @@ function callRows() {
     const v = conv(c.conversation_id), out = c.started_by === S.me.id, miss = !out && !c.joined && !c.declined && c.ended_at, d = dayName(c.created_at);
     const what = !c.ended_at ? 'En cours' : c.declined && !c.joined ? 'Refusé' : miss ? 'Manqué' : !c.answered_at ? 'Sans réponse' : dur(Math.max(1, Math.round((new Date(c.ended_at) - new Date(c.answered_at)) / 1000)));
     return `<div class="it"><button class="row grow" data-a="chat" data-v="${v.id}">${pic(v)}<span class="grow"><b class="cut ${miss ? 'miss' : ''}" style="display:block">${esc(title(v))}</b><span class="sub">${I(miss ? 'phone-missed' : out ? 'phone-outgoing' : 'phone-incoming')}<span class="cut">${d === 'Aujourd’hui' ? hm(c.created_at) : d}, ${what.toLowerCase()}</span></span></span></button>${c.ended_at ? ib(c.video ? 'video' : 'phone', c.video ? 'vcall' : 'call', 'Rappeler', v.id) : `<button class="follow" data-a="join" data-v="${c.id}">Rejoindre</button>`}</div>`;
-  }).join('') || '<div class="empty"><img src="/img/i-appel.jpg" alt=""><h3>Aucun appel pour le moment</h3><p class="mut">Appelez une personne ou tout un groupe.</p><button class="b sm" data-a="newcall">Démarrer un appel</button></div>';
+  }).join('') || '<div class="empty"><img src="/img/appel.webp" alt=""><h3>Aucun appel pour le moment</h3><p class="mut">Appelez une personne ou tout un groupe.</p><button class="b sm" data-a="newcall">Démarrer un appel</button></div>';
 }
 function onCallBar() {
   const o = $('#oncall'); if (!o) return; const c = (S.calls || []).find(x => x.conversation_id === S.chat && !x.ended_at && x.live > 0);
@@ -638,16 +853,19 @@ function joinCall(id, video) {
 }
 async function enterCall(body) {
   const me = call; drawCall();
+  // Si l'appel avait déjà commencé à sonner, il faut aussi le terminer côté serveur.
+  const refused = async () => { const had = mem.get('micro') === 'oui'; mem.set('micro', null); if (had && !me.id) try { me.id = (await access(body)).call; } catch {} return close('Break a besoin du micro. Autorisez-le dans les réglages du navigateur.'); };
   const dead = () => call !== me, close = async t => { tracks.forEach(x => x.stop()); if (me.id) sb.rpc('leave_call', { p_call: me.id }).then(() => {}); if (!dead()) endCall(); if (t) toast(t); }; let tracks = [];
   try {
     const LK = await livekit(); if (dead()) return;
-    // Micro et caméra d'abord : on ne fait sonner personne tant qu'ils ne sont pas prêts.
+    // Micro déjà autorisé : on fait sonner tout de suite, pendant que la caméra démarre. Sinon, l'autorisation d'abord.
+    const early = mem.get('micro') === 'oui' ? access(body) : null; early?.catch(() => {});
     try { tracks = await LK.createLocalTracks({ audio: true, video: me.video ? CAM : false }); }
-    catch (e) { if (!me.video) return close('Break a besoin du micro. Autorisez-le dans les réglages du navigateur.'); try { tracks = await LK.createLocalTracks({ audio: true, video: false }); toast('Caméra indisponible, appel en audio'); me.video = false; } catch { return close('Break a besoin du micro. Autorisez-le dans les réglages du navigateur.'); } }
+    catch (e) { if (!me.video) return refused(); try { tracks = await LK.createLocalTracks({ audio: true, video: false }); toast('Caméra indisponible, appel en audio'); me.video = false; } catch { return refused(); } }
     if (dead()) return tracks.forEach(x => x.stop());
-    const a = await access(body); me.id = a.call; if (dead()) return close();
+    mem.set('micro', 'oui'); const a = await (early || access(body)); me.id = a.call; if (dead()) return close();
     const room = me.room = new LK.Room({ adaptiveStream: true, dynacast: true }), E = LK.RoomEvent;
-    const live = () => { if (dead()) return; if (room.remoteParticipants.size && me.state === 'out') { me.state = 'live'; ring(false); clearTimeout(me.timer); } if (room.remoteParticipants.size && !me.t0) me.t0 = Date.now(); tiles(); };
+    const live = () => { if (dead()) return; if (room.remoteParticipants.size && me.state === 'out') { me.state = 'live'; $('#call').classList.remove('rg'); ring(false); clearTimeout(me.timer); } if (room.remoteParticipants.size && !me.t0) me.t0 = Date.now(); tiles(); };
     [E.ParticipantConnected, E.TrackUnsubscribed, E.TrackMuted, E.TrackUnmuted, E.LocalTrackPublished, E.LocalTrackUnpublished, E.ActiveSpeakersChanged].forEach(x => room.on(x, live));
     room.on(E.TrackSubscribed, t => { if (t.kind === 'audio') { const el = t.attach(); el.dataset.call = 1; document.body.append(el); } live(); });
     room.on(E.TrackUnsubscribed, t => { if (t.kind === 'audio') t.detach().forEach(el => el.remove()); });
@@ -672,6 +890,7 @@ function drawCall() {
   const c = conv(call.conv), inc = call.state === 'in', g = c?.kind === 'group';
   $('#call').innerHTML = `<div id="tiles"></div><div class="hd"><span class="grow"><b class="cut" style="display:block;font-size:20px">${esc(c ? title(c) : 'Appel')}</b><span id="cs" role="status">${inc ? (call.video ? 'Appel vidéo entrant' : 'Appel audio entrant') + (g ? ' du groupe' : '') : 'Connexion…'}</span></span></div>
     <div class="mid" id="cmid">${c ? pic(c, 'av xxl') : ''}</div><div class="ctl" id="cctl">${inc ? `<button class="end" data-a="refuse" aria-label="Refuser">${I('phone-off')}</button>${call.video ? `<button data-a="acceptaudio" aria-label="Répondre sans caméra" title="Répondre sans caméra">${I('phone')}</button>` : ''}<button class="yes" data-a="${call.video ? 'accept' : 'acceptaudio'}" aria-label="Répondre">${I(call.video ? 'video' : 'phone')}</button>` : `<button class="end" data-a="hang" aria-label="Raccrocher">${I('phone-off')}</button>`}</div>`;
+  $('#call').classList.toggle('rg', inc || call.state === 'out');
   if (!$('#call').open) $('#call').showModal();
   if (!inc) { clearInterval(call.tick); call.tick = setInterval(callState, 1000); }
 }
@@ -703,7 +922,8 @@ function tiles() {
   });
   callState();
 }
-$('#call').addEventListener('cancel', e => e.preventDefault());
+// Le geste « retour » du téléphone ne doit fermer ni un appel, ni le verrou.
+['#call', '#lock'].forEach(k => { $(k).addEventListener('cancel', e => e.preventDefault()); $(k).addEventListener('close', () => { if ((k === '#call' && call) || (k === '#lock' && LOCK.on)) setTimeout(() => { if (!$(k).open) $(k).showModal(); }, 0); }); });
 $('#call').addEventListener('click', () => call?.room?.startAudio?.().catch(() => {}));
 addEventListener('pagehide', () => { if (call?.room && call.id) fetch(CONFIG.url + '/rest/v1/rpc/leave_call', { method: 'POST', keepalive: true, headers: { apikey: CONFIG.key, Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_call: call.id }) }); });
 
@@ -712,29 +932,34 @@ const sheet = (t, h) => { $('#sheet').innerHTML = `<div><div class="row"><h2 cla
 let picked = new Map();
 const pickList = () => { const m = new Map(contacts().map(p => [p.id, p])); picked.forEach((p, k) => m.set(k, p)); return [...m.values()].map(p => `<label class="opt" style="display:flex">${av(p.name, p.avatar_url, p.id)}<span class="grow cut">${esc(p.name)}</span><input type="checkbox" value="${p.id}" ${picked.has(p.id) ? 'checked' : ''}></label>`).join('') || '<p class="mut">Ajoutez des personnes avec leur identifiant.</p>'; };
 const finder = (f, l) => `<form data-f="${f}" class="row"><input id="fh" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="Identifiant, par exemple @awa_kone" aria-label="Identifiant"><button class="b sm">${l}</button></form>`;
-const COLORS = [['#E0315B', 'Hibiscus'], ['#43133B', 'Aubergine'], ['#17695A', 'Forêt'], ['#A14600', 'Terre'], ['#2B4C9B', 'Bleu']];
+const COLORS = [['#2B2FC2', 'Majorelle'], ['#E0315B', 'Hibiscus'], ['#17695A', 'Forêt'], ['#A14600', 'Terre'], ['#0B5566', 'Lagune'], ['#76298A', 'Orchidée'], ['#C73A26', 'Corail'], ['#43133B', 'Aubergine'], ['#1F5FA8', 'Océan'], ['#4B2E20', 'Café'], ['#7A5B00', 'Ocre'], ['#22262F', 'Encre']];
+const FONTS = [['unbounded', 'Ronde'], ['figtree', 'Simple'], ['caveat', 'Écrite'], ['playfair-display', 'Élégante'], ['bebas-neue', 'Affiche'], ['pacifico', 'Vacances'], ['permanent-marker', 'Feutre'], ['abril-fatface', 'Magazine'], ['dancing-script', 'Romance'], ['comfortaa', 'Douce'], ['space-mono', 'Machine']];
+const face = f => FONTS.some(x => x[0] === f) ? `font-family:${f === 'unbounded' ? 'Unbounded' : f === 'figtree' ? 'Figtree' : f},Figtree,sans-serif;${['caveat', 'dancing-script'].includes(f) ? 'font-size:1.45em;' : f === 'bebas-neue' ? 'font-size:1.35em;' : ''}` : '';
 const chanForm = (f, b, c = {}) => `<form data-f="${f}">${c.id ? photoBlock('chan', c.name, c.avatar_url, c.id) : ''}<label>Nom du canal<input id="kn" maxlength="50" placeholder="Actualités du quartier" value="${esc(draft?.kn ?? c.name)}"></label><label>Description<input id="kd" maxlength="300" placeholder="De quoi parlez-vous ?" value="${esc(draft?.kd ?? c.description)}"></label><button class="b">${b}</button></form>`;
 const sheets = {
-  newstory: () => sheet('Nouveau statut', `<form data-f="story"><textarea id="sx" class="prev" maxlength="180" aria-label="Texte du statut" placeholder="Quoi de neuf ?" style="background:${color}"></textarea><div class="sw">${COLORS.map(([c, n]) => `<button type="button" data-a="color" data-v="${c}" style="background:${c}" aria-label="${n}" aria-pressed="${c === color}"></button>`).join('')}</div><button class="b">Publier pour 24 heures</button><button type="button" class="b alt" data-a="storyfile">${I('image')} Choisir une photo ou une vidéo</button></form><p class="s mut">Visible par les personnes à qui vous avez écrit ou dont vous avez ouvert la discussion.</p>`),
+  newstory: () => { sheet('Nouveau statut', `<form data-f="story"><div style="font-size:24px;display:grid"><textarea id="sx" class="prev" maxlength="180" aria-label="Texte du statut" placeholder="Quoi de neuf ?" style="background:${color};${face(police)}"></textarea></div><div class="fonts" role="group" aria-label="Police">${FONTS.map(([f, n]) => `<button type="button" data-a="police" data-v="${f}" aria-pressed="${f === police}" style="${face(f).replace(/font-size:[^;]+;/, '')}">${n}</button>`).join('')}</div><div class="sw" role="group" aria-label="Couleur">${COLORS.map(([c, n]) => `<button type="button" data-a="color" data-v="${c}" style="background:${c}" aria-label="${n}" aria-pressed="${c === color}"></button>`).join('')}</div><div class="row"><button type="button" class="b alt sm" data-a="emoji" data-v="sx">${I('smile')} Émojis</button><button type="button" class="b alt sm" data-a="storyfile">${I('image')} Photo ou vidéo</button></div><div id="emosx"></div><button class="b">Publier pour 24 heures</button></form><p class="s mut">Visible par les personnes à qui vous avez écrit ou dont vous avez ouvert la discussion.</p>`); },
   newcall: () => sheet('Nouvel appel', S.convs.length ? `<div>${S.convs.map(c => `<div class="opt">${pic(c)}<b class="grow cut">${esc(title(c))}</b>${ib('phone', 'call', 'Appel audio', c.id)}${ib('video', 'vcall', 'Appel vidéo', c.id)}</div>`).join('')}</div>` : '<p class="mut">Ouvrez d’abord une discussion avec la personne à appeler.</p><button class="b" data-a="new">Nouvelle discussion</button>'),
-  newchan: () => { draft = null; sheet('Nouveau canal', `<img src="/img/i-canal.jpg" alt="" style="height:150px;width:100%;border-radius:18px">${chanForm('channel', 'Créer le canal')}<p class="s mut">Vous seul publiez. Un canal est public : toute personne inscrite sur Break peut le trouver et le lire. Vous pourrez ajouter une photo juste après.</p>`); },
-  chaninfo: () => { const c = chanOf(S.chan); sheet('Canal', `<div class="center">${bigAv(c.name, c.avatar_url, c.id)}<h2>${esc(c.name)}</h2><p class="mut">${subs(c)}</p></div><div><button class="opt" data-a="chanlink">${I('user-plus')}<b>Copier le lien du canal</b></button>${c.mine ? `<button class="opt" data-a="editchan">${I('settings')}<b>Modifier le canal</b></button><button class="opt miss" data-a="delchan">${I('x')}<b>Supprimer le canal</b></button>` : ''}</div>`); },
+  newchan: () => { draft = null; sheet('Nouveau canal', `<img src="/img/canal.webp" alt="" style="height:150px;width:100%;border-radius:18px">${chanForm('channel', 'Créer le canal')}<p class="s mut">Vous seul publiez. Un canal est public : toute personne inscrite sur Break peut le trouver et le lire. Vous pourrez ajouter une photo juste après.</p>`); },
+  chaninfo: () => { const c = chanOf(S.chan); sheet('Canal', `<div class="center">${bigAv(c.name, c.avatar_url, c.id)}<h2>${esc(c.name)}</h2><p class="mut">${subs(c)}</p></div><div><button class="opt" data-a="chanlink">${I('user-plus')}<b>Copier le lien du canal</b></button>${c.mine ? `<button class="opt" data-a="editchan">${I('settings')}<b>Modifier le canal</b></button><button class="opt miss" data-a="delchan">${I('x')}<b>Supprimer le canal</b></button>` : `<button class="opt miss" data-a="signaler" data-v="channel|${c.id}">${I('flag')}<b>Signaler ce canal</b></button>`}</div>`); },
   editchan: again => { if (again !== true) draft = null; sheet('Modifier le canal', chanForm('savechan', 'Enregistrer', chanOf(S.chan))); },
   editgroup: again => { if (again !== true) draft = null; const c = conv(S.chat); sheet('Modifier le groupe', `<form data-f="savegroup">${photoBlock('group', c.name, c.avatar_url, c.id)}<label>Nom du groupe<input id="gn2" maxlength="50" value="${esc(draft?.gn2 ?? c.name)}"></label><button class="b">Enregistrer</button></form>`); },
   delchan: () => sheet('Supprimer ce canal ?', '<p>Toutes ses publications seront effacées pour tout le monde. C’est définitif.</p><button class="b" data-a="delchanok">Supprimer le canal</button><button class="b alt" data-a="close">Garder le canal</button>'),
   delpost: id => sheet('Supprimer cette publication ?', `<p>Elle disparaîtra pour tous vos abonnés.</p><button class="b" data-a="delpostok" data-v="${esc(id)}">Supprimer</button><button class="b alt" data-a="close">Garder</button>`),
-  new: () => sheet('Nouvelle discussion', `${finder('find', 'Chercher')}<div id="found"></div><button class="opt" data-a="newgroup">${I('users')}<b>Nouveau groupe</b></button><button class="opt" data-a="copy">${I('user-plus')}<b>Copier mon lien d’invitation</b></button>${contacts().length ? `<h3>Vos contacts</h3><div>${contacts().map(p => `<button class="opt" data-a="direct" data-v="${p.id}">${av(p.name, p.avatar_url, p.id)}<b class="cut">${esc(p.name)}</b></button>`).join('')}</div>` : ''}`),
+  new: () => sheet('Nouvelle discussion', `${finder('find', 'Chercher')}<div id="found"></div><button class="opt" data-a="contacts">${I('book-user')}<b>Chercher dans mes contacts</b></button><button class="opt" data-a="newgroup">${I('users')}<b>Nouveau groupe</b></button><button class="opt" data-a="copy">${I('user-plus')}<b>Copier mon lien d’invitation</b></button>${contacts().length ? `<h3>Vos contacts</h3><div>${contacts().map(p => `<button class="opt" data-a="direct" data-v="${p.id}">${av(p.name, p.avatar_url, p.id)}<b class="cut">${esc(p.name)}</b></button>`).join('')}</div>` : ''}`),
   newgroup: () => { picked = new Map(); sheet('Nouveau groupe', `<label>Nom du groupe<input id="gn" maxlength="50" placeholder="Voyage de juillet"></label><h3>Qui en fait partie ?</h3>${finder('pick', 'Ajouter')}<div id="pk" style="max-height:32dvh;overflow:auto">${pickList()}</div><button class="b" data-a="creategroup">Créer le groupe</button>`); },
   info: () => {
     const c = conv(S.chat), l = people(c.id), adm = l.find(p => p.id === S.me.id)?.role === 'admin', g = c.kind === 'group';
     sheet(g ? 'Infos du groupe' : 'Infos du contact', `<div class="center">${bigAv(title(c), g ? c.avatar_url : other(c.id)?.avatar_url, g ? c.id : other(c.id)?.id || c.id)}<h2>${esc(title(c))}</h2><p class="mut">${g ? l.length + (l.length > 1 ? ' membres' : ' membre') : other(c.id) ? '@' + esc(other(c.id).handle) : ''}</p>${!g && other(c.id)?.about ? `<p>${esc(other(c.id).about)}</p>` : ''}</div>
-      ${g && adm ? finder('addmember', 'Ajouter') : ''}${g ? `<div>${l.map(p => `<div class="opt">${av(p.name, p.avatar_url, p.id)}<span class="grow"><b class="cut" style="display:block">${esc(p.name)}${p.id === S.me.id ? ' (vous)' : ''}</b>${p.role === 'admin' ? '<span class="s mut">Administrateur</span>' : ''}</span>${p.id !== S.me.id ? ib('message-circle', 'direct', 'Écrire', p.id) + (adm ? ib('x', 'kick', 'Retirer du groupe', p.id) : '') : ''}</div>`).join('')}</div>` : ''}
-      ${g && adm ? `<button class="opt" data-a="editgroup">${I('settings')}<b>Modifier le nom et la photo</b></button>` : ''}<button class="opt" data-a="mute">${I(c.muted ? 'bell' : 'bell-off')}<b>${c.muted ? 'Réactiver les notifications' : 'Mettre en sourdine'}</b></button>${g ? `<button class="opt miss" data-a="leave">${I('log-out')}<b>Quitter le groupe</b></button>` : ''}`);
+      ${g && adm ? finder('addmember', 'Ajouter') : ''}${g ? `<div>${l.map(p => `<div class="opt">${av(p.name, p.avatar_url, p.id)}<span class="grow"><b class="cut" style="display:block">${esc(p.name)}${p.id === S.me.id ? ' (vous)' : ''}</b>${p.role === 'admin' ? '<span class="s mut">Administrateur</span>' : ''}</span>${p.id !== S.me.id ? ib('message-circle', 'direct', 'Écrire', p.id) + ib('flag', 'signaler', 'Signaler', 'user|' + p.id) + (adm ? ib('x', 'kick', 'Retirer du groupe', p.id) : '') : ''}</div>`).join('')}</div>` : ''}
+      ${g && adm ? `<button class="opt" data-a="editgroup">${I('settings')}<b>Modifier le nom et la photo</b></button>` : ''}<button class="opt" data-a="mute">${I(c.muted ? 'bell' : 'bell-off')}<b>${c.muted ? 'Réactiver les notifications' : 'Mettre en sourdine'}</b></button>${g ? `<button class="opt miss" data-a="leave">${I('log-out')}<b>Quitter le groupe</b></button>` : other(c.id) ? `${S.blocks.some(x => x.id === other(c.id).id) ? `<button class="opt" data-a="unblock" data-v="${other(c.id).id}">${I('ban')}<b>Débloquer</b></button>` : `<button class="opt miss" data-a="block" data-v="${other(c.id).id}">${I('ban')}<b>Bloquer</b></button>`}<button class="opt miss" data-a="signaler" data-v="user|${other(c.id).id}">${I('flag')}<b>Signaler</b></button>` : ''}`);
   },
   act: id => { const m = S.msgs.get(S.chat)?.find(x => x.id === id); if (!m) return; const mine = m.reactions?.find(r => r.user_id === S.me.id)?.emoji;
-    sheet('Message', `<div class="emo">${['👍', '❤️', '😂', '😮', '😢', '🙏'].map(e => `<button data-a="react" data-v="${id}|${e}" aria-pressed="${e === mine}">${e}</button>`).join('')}</div><div><button class="opt" data-a="reply" data-v="${id}">${I('reply')}<b>Répondre</b></button>${m.file_path ? `<button class="opt" data-a="download" data-v="${id}">${I('download')}<b>Télécharger</b></button>` : ''}${m.body ? `<button class="opt" data-a="copymsg" data-v="${id}">${I('type')}<b>Copier le texte</b></button>` : ''}${m.sender_id === S.me.id ? `<button class="opt miss" data-a="del" data-v="${id}">${I('x')}<b>Supprimer pour tout le monde</b></button>` : ''}</div>`); },
+    sheet('Message', `<div class="emo">${['👍', '❤️', '😂', '😮', '😢', '🙏'].concat(mine && !['👍', '❤️', '😂', '😮', '😢', '🙏'].includes(mine) ? [mine] : []).slice(-6).map(e => `<button data-a="react" data-v="${id}|${e}" aria-pressed="${e === mine}">${e}</button>`).join('')}<button data-a="morereact" data-v="${id}" aria-label="Plus d’émojis">${I('plus')}</button></div><div><button class="opt" data-a="reply" data-v="${id}">${I('reply')}<b>Répondre</b></button>${m.file_path ? `<button class="opt" data-a="download" data-v="${id}">${I('download')}<b>Télécharger</b></button>` : ''}${m.body ? `<button class="opt" data-a="copymsg" data-v="${id}">${I('type')}<b>Copier le texte</b></button>` : ''}${m.sender_id === S.me.id ? `<button class="opt miss" data-a="del" data-v="${id}">${I('x')}<b>Supprimer pour tout le monde</b></button>` : `<button class="opt miss" data-a="signaler" data-v="message|${id}">${I('flag')}<b>Signaler</b></button>`}</div>`); },
   edit: () => { draft = null; sheet('Modifier mon profil', profileForm('Enregistrer')); },
   notifs: () => sheet('Notifications', `<label class="opt" style="display:flex"><span class="grow">Afficher le texte des messages<span class="s mut" style="display:block;font-weight:400">Sinon, seul le nom de la personne apparaît.</span></span><input type="checkbox" id="ptext" ${mem.get('notif-texte') === 'oui' ? 'checked' : ''}></label>${apple ? '<p class="s mut">L’iPhone ajoute toujours « from Break » sous le nom. Break ne peut pas le retirer.</p>' : ''}<button class="b alt" data-a="pushoff">Désactiver sur cet appareil</button>`),
+  look: () => { const t = mem.get('theme') || 'majorelle', m = mem.get('mode') || 'auto'; sheet('Apparence', `<div class="seg" role="group" aria-label="Luminosité">${[['auto', 'Auto'], ['clair', 'Clair'], ['sombre', 'Sombre']].map(([k, n]) => `<button data-a="mode" data-v="${k}" aria-pressed="${k === m}">${n}</button>`).join('')}</div><div class="themes">${THEMES.map(([k, n, au, act]) => `<button data-a="theme" data-v="${k}" aria-pressed="${k === t}"><span style="background:${au === '#000000' ? '#1D1A2B' : au}"><i style="background:${act}"></i></span>${n}</button>`).join('')}</div>`); },
+  about: () => sheet('À propos de Break', `<div class="center"><img src="/icons/icon.svg" alt="" width="84" height="84"><h2>Break</h2></div><p>Les photos de Break sont de vraies photos, fournies par Freepik. Les icônes viennent de Lucide et les émojis de votre appareil.</p><a class="b alt" href="/confidentialite/">Lire la page de confidentialité</a>`),
+  blocked: () => sheet('Personnes bloquées', S.blocks.map(p => `<div class="opt">${av(p.name, p.avatar_url, p.id)}<b class="grow cut">${esc(p.name)}</b><button class="follow" data-a="unblock" data-v="${p.id}">Débloquer</button></div>`).join('') || '<p class="mut">Vous n’avez bloqué personne. Pour bloquer quelqu’un, ouvrez sa discussion et touchez son nom.</p>'),
   install: () => sheet('Installer Break', `<div class="row"><img src="/icons/icon.svg" alt="" width="72" height="72"><p class="grow">L’icône s’ajoute à votre écran d’accueil et Break s’ouvre en plein écran.</p></div>${installer ? '<button class="b" data-a="doinstall">Installer maintenant</button>' : ''}<p><b>Android et ordinateur.</b> Dans Chrome ou Edge, ouvrez le menu du navigateur et choisissez Installer.</p><p><b>iPhone.</b> Dans Safari, touchez Partager puis Sur l’écran d’accueil.</p>`),
 };
 
@@ -749,6 +974,16 @@ const A = {
   retry() { providers = null; auth(); loadProviders(); sb.auth.getSession().then(({ data }) => data.session && signedIn(data.session.user.id)); },
   async google() { await run(sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + '/' } })); },
   tab(v) { S.tab = v; S.chan = null; if (S.chat) { S.chat = null; stopRoom(); } if (v === 'status') { S.stsFail = false; loadSts(); } if (v === 'channels') { S.chansFail = false; loadChans(); } if (v === 'calls') { S.callsFail = false; loadCalls(); } draw(); }, back() { S.chat = S.chan = null; stopRoom(); draw(); },
+  theme(v) { mem.set('theme', v); paint(); sheets.look(); list(); }, mode(v) { mem.set('mode', v); paint(); sheets.look(); },
+  emoji(v) { return toggleEmojis(v || 'txt'); }, async morereact(id) { sheet('Réagir', '<div id="emosr"></div>'); await emojiPanel($('#emosr'), e => { A.react(id + '|' + e); }); },
+  voice: () => startRec(), recsend: () => stopRec(true), recdrop: () => stopRec(false), vplay: id => playVoice(id), vrate: () => rateVoice(),
+  block: id => { const p = [...S.mem.values()].flat().find(x => x.id === id); sheet(`Bloquer ${esc(p?.name || 'cette personne')} ?`, `<p>Elle ne pourra plus vous écrire en privé, vous appeler ni voir vos statuts. Elle ne sera pas prévenue. Dans vos groupes communs, rien ne change.</p><button class="b" data-a="blockok" data-v="${id}">Bloquer</button><button class="b alt" data-a="close">Annuler</button>`); },
+  async blockok(id) { await run(sb.from('blocks').insert({ blocker_id: S.me.id, blocked_id: id })); await loadMe(); $('#sheet').close(); toast('Personne bloquée'); loadSts(); },
+  async unblock(id) { await run(sb.from('blocks').delete().eq('blocker_id', S.me.id).eq('blocked_id', id)); await loadMe(); if ($('#sheet').open) sheets.blocked(); toast('Personne débloquée'); if (S.chat) openRoom(S.chat); loadSts(); },
+  signaler: v => { if (story) holdStory(true); sheet('Signaler', `<form data-f="report"><input type="hidden" id="rt" value="${esc(v)}">${REASONS.map(([k, n], i) => `<label class="opt" style="display:flex"><input type="radio" name="why" value="${k}" ${i ? '' : 'checked'}><span class="grow">${n}</span></label>`).join('')}<label>Précisions<input id="rd" maxlength="500" placeholder="Facultatif"></label><button class="b">Envoyer le signalement</button></form><p class="s mut">Une copie du contenu est transmise à la modération de Break. La personne ne saura pas que cela vient de vous.</p>`); },
+  moderation: () => modSheet(), async mod(v) { const [id, a] = v.split('|'); await run(sb.rpc('mod_act', { p_report: id, p_action: a })); toast({ classer: 'Signalement classé', supprimer: 'Contenu supprimé', suspendre: 'Compte suspendu', retablir: 'Compte rétabli' }[a]); await loadMe(); return modSheet(); },
+  contacts: () => contactSheet(), phonebook: () => fromPhone(), vcard: () => fromFile(), gcontacts: () => fromGoogle(), forgetcontacts() { mem.set('contacts', null); found = null; return contactSheet(); }, invit: v => inviteOne(+v),
+  verrou: () => LOCK.sheet(), vkind: k => LOCK.form(k), vdelay: v => LOCK.save({ delay: +v }), vbio: () => LOCK.toggleBio(), voff: () => LOCK.offForm(), vkey: k => LOCK.key(k), vbiogo: () => LOCK.bio(), vforgot: () => LOCK.forgot(), vforgotok: () => LOCK.wipe(), vback: () => LOCK.draw(),
   call: id => startCall(id, false), vcall: id => startCall(id, true), join: id => joinCall(id), accept: () => joinCall(call.id, true), acceptaudio: () => joinCall(call.id, false),
   refuse() { const id = call.id; endCall(); return run(sb.rpc('leave_call', { p_call: id })); }, hang: () => hangUp(),
   async cmic() { const p = call.room.localParticipant; await p.setMicrophoneEnabled(!p.isMicrophoneEnabled); controls(); tiles(); },
@@ -761,6 +996,7 @@ const A = {
   bigpic(url) { const n = $('#sheet .center h2')?.textContent || ''; $('#view').innerHTML = `<div class="vb"><span class="grow cut">${esc(n)}</span>${ib('x', 'unview', 'Fermer')}</div><img src="${esc(url.replace(/=s\d+-c$/, '=s800-c'))}" alt="Photo de ${esc(n)}" referrerpolicy="no-referrer">`; $('#view').showModal(); },
   pushlater() { mem.set('notif', 'plus-tard'); nudge(); }, pushon: () => pushOn(),
   story: openStory, sprev: () => stepStory(-1), snext: () => stepStory(1), sclose: () => $('#story').close(), ssound() { const v = $('#story video'); if (v) { v.muted = !v.muted; toast(v.muted ? 'Son coupé' : 'Son activé'); } },
+  police(v) { police = v; $('#sx').style.cssText = `background:${color};${face(v)}`; document.querySelectorAll('.fonts button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); },
   color(v) { color = v; $('#sx').style.background = v; document.querySelectorAll('.sw button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); },
   storyfile: () => pick('image/*,video/*', false, { k: 'status', id: S.me.id }),
   async viewers(id) { holdStory(true); const l = await run(sb.from('status_views').select('user_id,viewed_at,profiles(name,avatar_url)').eq('status_id', id).order('viewed_at', { ascending: false })); sheet('Vu par', l.map(v => `<div class="opt">${av(v.profiles?.name || 'Ancien contact', v.profiles?.avatar_url, v.user_id)}<span class="grow"><b class="cut" style="display:block">${esc(v.profiles?.name || 'Ancien contact')}</b><span class="s mut">${ago(v.viewed_at)}</span></span></div>`).join('') || '<p class="mut">Personne pour le moment.</p>'); },
@@ -804,12 +1040,15 @@ const A = {
   unview: () => $('#view').close(),
   async download(id) { const m = msgOf(id), a = document.createElement('a'); $('#sheet').close(); a.href = m.file_r2 ? (await r2('get', { paths: [m.file_path], name: m.file_name })).urls[m.file_path] : (await run(box.createSignedUrl(m.file_path, 300, { download: m.file_name }))).signedUrl; a.rel = 'noopener'; a.click(); },
  copy: () => copy(`${location.origin}/?u=${S.me.handle}`, 'Lien d’invitation copié'),
-  demo() { location.href = '/demo/'; }, async doinstall() { const i = installer; installer = null; $('#sheet').close(); if (i) await i.prompt(); },
+  async doinstall() { const i = installer; installer = null; $('#sheet').close(); if (i) await i.prompt(); },
   async logout() { await Promise.race([forgetPush(), nap(3000)]); await sb.auth.signOut({ scope: 'local' }); },
 };
+const REASONS = [['spam', 'Publicité ou spam'], ['harcelement', 'Harcèlement ou insultes'], ['violence', 'Violence ou menaces'], ['sexuel', 'Contenu sexuel non voulu'], ['mineur', 'Danger pour un mineur'], ['arnaque', 'Arnaque ou faux compte'], ['autre', 'Autre chose']];
 const F = {
+  async report() { const [k, id] = $('#rt').value.split('|'); await run(sb.rpc('report', { p_kind: k, p_target: id, p_reason: document.querySelector('[name=why]:checked').value, p_details: $('#rd').value })); $('#sheet').close(); toast('Signalement envoyé, merci'); },
+  verrou: () => LOCK.create(), verrouoff: () => LOCK.off(), verroumdp: () => LOCK.tryPass(),
   sendfiles() { if (!chosen || !still(chosen.to)) return $('#sheet').close(); if (chosen.to.k !== 'chat') { const cap = $('#cap').value.trim(), l = chosen.list.map((x, i) => prepare(x, i ? null : cap || null)); chosen = null; $('#sheet').close(); if (l[0].to.k === 'status' && S.tab !== 'status') A.tab('status'); return l.forEach(upload); } const cap = $('#cap').value.trim(), re = S.reply?.id || null, l = chosen.list.map((x, i) => prepare(x, i ? null : cap || null, i ? null : re)); chosen = null; S.reply = null; replyBar(); $('#sheet').close(); l.forEach(upload); log(); },
-  story() { const v = $('#sx').value.trim(); if (!v) { toast('Écrivez quelques mots'); return $('#sx').focus(); } const id = crypto.randomUUID(), m = { id, to: { k: 'status', id: S.me.id }, body: v, bg: color }; wait.set(id, m); $('#sheet').close(); if (S.tab !== 'status') A.tab('status'); return publish(m); },
+  story() { const v = $('#sx').value.trim(); if (!v) { toast('Écrivez quelques mots'); return $('#sx').focus(); } const id = crypto.randomUUID(), m = { id, to: { k: 'status', id: S.me.id }, body: v, bg: color, font: police }; wait.set(id, m); $('#sheet').close(); if (S.tab !== 'status') A.tab('status'); return publish(m); },
   async sreply() {
     const v = $('#sr').value.trim(), x = storyItems()[story.n]; if (!v || !x) return; const about = x.body ? `« ${x.body.length > 60 ? x.body.slice(0, 60) + '…' : x.body} »` : isVideo(x) ? '(vidéo)' : '(photo)';
     const c = await run(sb.rpc('start_direct', { p_other: x.user_id })); await run(sb.from('messages').insert({ id: crypto.randomUUID(), conversation_id: c, sender_id: S.me.id, body: `Réponse à votre statut ${about}\n${v}` }));
@@ -839,7 +1078,7 @@ async function guard(el, fn) { if (busy.has(el)) return; busy.add(el); try { awa
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) guard(b, () => A[b.dataset.a](b.dataset.v)); else if (e.target.id === 'sheet') e.target.close(); });
 document.addEventListener('submit', e => { e.preventDefault(); const f = e.target.dataset.f; if (f === 'send') F.send(); else guard(e.target, F[f]); });
 document.addEventListener('keydown', e => { if (story && e.target.id !== 'sr' && !$('#sheet').open && /^Arrow(Left|Right)$/.test(e.key)) return stepStory(e.key === 'ArrowRight' ? 1 : -1); if (e.target.id === 'txt' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover:hover)').matches) { e.preventDefault(); e.target.form.requestSubmit(); } });
-document.addEventListener('change', e => { if (e.target.id === 'ptext') { const on = e.target.checked, set = v => mem.set('notif-texte', v ? 'oui' : 'non'); set(on); guard(e.target, () => subscribePush().then(() => toast(on ? 'Texte affiché' : 'Nom seul affiché'), x => { set(!on); e.target.checked = !on; throw x; })); } if (e.target.closest('#pk')) { const p = [...contacts(), ...picked.values()].find(x => x.id === e.target.value); e.target.checked ? picked.set(p.id, p) : picked.delete(p.id); } });
+document.addEventListener('change', e => { if (e.target.id === 'findme') return void guard(e.target, async () => { const on = e.target.checked, up = await run(sb.from('settings').update({ findable: on }).eq('user_id', S.me.id).select('user_id')); if (!up.length) await run(sb.from('settings').insert({ user_id: S.me.id, findable: on })); S.set.findable = e.target.checked; toast(e.target.checked ? 'Vos contacts peuvent vous retrouver' : 'Vous n’apparaissez plus chez vos contacts'); }); if (e.target.id === 'ptext') { const on = e.target.checked, set = v => mem.set('notif-texte', v ? 'oui' : 'non'); set(on); guard(e.target, () => subscribePush().then(() => toast(on ? 'Texte affiché' : 'Nom seul affiché'), x => { set(!on); e.target.checked = !on; throw x; })); } if (e.target.closest('#pk')) { const p = [...contacts(), ...picked.values()].find(x => x.id === e.target.value); e.target.checked ? picked.set(p.id, p) : picked.delete(p.id); } });
 let cqT; document.addEventListener('input', e => { if (e.target.id === 'cq') { S.cq = e.target.value; crows(); clearTimeout(cqT); cqT = setTimeout(loadChans, 300); } if (e.target.id === 'q') { S.q = e.target.value; rows(); } if (e.target.id === 'txt') { grow(); if (e.target.value.trim()) typed(); } if (e.target.id === 'otp') e.target.value = e.target.value.replace(/\D/g, ''); });
 
 /* ---------- Démarrage ---------- */
@@ -856,10 +1095,10 @@ if (navigator.serviceWorker) {
 const q = new URLSearchParams(location.search);
 if (/^[a-z0-9_]{3,24}$/.test(q.get('u') || '')) { store.set('invite', q.get('u')); history.replaceState(null, '', '/'); }
 if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.get('c') || '')) { store.set('canal', q.get('c')); history.replaceState(null, '', '/'); }
-if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.get('m') || '')) { store.set('ouvrir', q.get('m')); history.replaceState(null, '', '/'); }
+if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.get('m') || '')) { store.set('ouvrir', q.get('m')); if (q.get('ok') && /^[0-9a-f-]{36}$/.test(q.get('a') || '')) store.set('repondre', q.get('a')); history.replaceState(null, '', '/'); }
 if (q.get('error')) { history.replaceState(null, '', '/'); setTimeout(() => toast('La connexion n’a pas abouti, réessayez'), 300); }
-auth(); window.breakReady = true;
+auth(); LOCK.start();
 if (q.get('r')) history.replaceState(null, '', '/');
 // Pas d'appel à Supabase dans le rappel lui-même : la bibliothèque y tient un verrou.
-sb.auth.onAuthStateChange((ev, s) => setTimeout(() => { bearer = s?.access_token || ''; if (s) signedIn(s.user.id); else if (ev === 'SIGNED_OUT') signedOut(); else if (ev === 'INITIAL_SESSION') loadProviders(); }, 0));
+sb.auth.onAuthStateChange((ev, s) => setTimeout(() => { bearer = s?.access_token || ''; if (s?.provider_token) gtoken = s.provider_token; if (s) signedIn(s.user.id); else if (ev === 'SIGNED_OUT') signedOut(); else if (ev === 'INITIAL_SESSION') loadProviders(); }, 0));
 })();

@@ -5,13 +5,15 @@
 <title>Confidentialité de Break</title>
 <meta name="description" content="Quelles données Break utilise, où elles sont gardées et comment les faire supprimer.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#43133B">
+<meta name="theme-color" content="#2B2FC2">
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/themes.css">
+<script src="/boot.js"></script>
 <link rel="stylesheet" href="/style.css">
 <style>
 html,body{height:auto}body{overflow:auto}
 main{width:min(100% - 40px,680px);margin:0 auto;padding:32px 0 72px;display:grid;gap:14px}
-h1{font-size:clamp(32px,6vw,46px);margin-top:20px}h2{font-size:22px;margin-top:18px}ul{margin:0;padding-inline-start:22px;display:grid;gap:8px}
+h1{font-size:clamp(28px,5vw,40px);margin-top:20px}h2{font-size:22px;margin-top:18px}ul{margin:0;padding-inline-start:22px;display:grid;gap:8px}
 a{color:inherit}.brand{text-decoration:none}
 </style>
 </head>
@@ -25,13 +27,17 @@ a{color:inherit}.brand{text-decoration:none}
 <ul>
 <li><b>Votre compte.</b> Si vous vous connectez avec Google, Break reçoit votre nom, votre adresse e-mail et votre photo de profil. Si vous utilisez votre numéro, Break garde ce numéro.</li>
 <li><b>Votre profil.</b> La photo, le nom affiché, l’identifiant et la présentation que vous choisissez. La photo a une adresse publique impossible à deviner.</li>
-<li><b>Vos discussions.</b> Vos messages, photos, vidéos, fichiers, réactions, groupes et l’heure de votre dernière lecture. Les photos envoyées par « Photos et vidéos » sont réduites et perdent leur lieu de prise de vue ; les vidéos et les fichiers sont envoyés tels quels.</li>
+<li><b>Vos discussions.</b> Vos messages, vocaux, photos, vidéos, fichiers, réactions, groupes et l’heure de votre dernière lecture. Les photos envoyées par « Photos et vidéos » sont réduites et perdent leur lieu de prise de vue ; les vidéos et les fichiers sont envoyés tels quels.</li>
 <li><b>Vos appels.</b> Qui a appelé, quand et combien de temps. Le son et l’image ne sont pas enregistrés.</li>
 <li><b>Vos notifications.</b> Si vous les activez, l’adresse technique de votre appareil. Le nom, et le début du message si vous le demandez, sont envoyés chiffrés par le service de votre navigateur (Google, Apple, Mozilla ou Microsoft).</li>
+<li><b>Vos signalements et blocages.</b> Un signalement garde une copie du contenu signalé, lue par la modération de Break.</li>
 <li><b>Des données techniques.</b> Nos hébergeurs notent les connexions, dont l’adresse IP, pour la sécurité et les pannes.</li>
 </ul>
 <h2>À quoi elles servent</h2>
-<p>Uniquement à vous connecter, à vous retrouver entre contacts et à faire fonctionner vos discussions. Break n’affiche pas de publicité, ne vend pas vos données et n’utilise pas d’outil de suivi. Break n’accède ni à vos e-mails, ni à vos contacts, ni à vos fichiers Google.</p>
+<p>Uniquement à vous connecter, à vous retrouver entre contacts et à faire fonctionner vos discussions. Break n’affiche pas de publicité, ne vend pas vos données et n’utilise pas d’outil de suivi. Break n’accède ni à vos e-mails, ni à vos fichiers Google.</p>
+<h2>Vos contacts</h2>
+<p>Break ne lit vos contacts que si vous le demandez, depuis votre téléphone, un fichier ou votre compte Google. Ils restent enregistrés sur votre appareil, jamais sur nos serveurs. Pour trouver lesquels sont inscrits, l’application envoie des empreintes chiffrées de leurs adresses e-mail et numéros ; elles sont comparées puis oubliées. L’accès aux contacts Google sert uniquement à cela, n’est pas conservé et n’est transmis à personne. L’utilisation des informations reçues des API Google respecte les <a href="https://developers.google.com/terms/api-services-user-data-policy">règles de Google sur les données des utilisateurs</a>, y compris les exigences d’utilisation limitée.</p>
+<p>De la même façon, les personnes qui ont votre adresse e-mail dans leurs contacts peuvent voir que vous êtes sur Break. Vous pouvez le refuser dans Profil, Mes contacts.</p>
 <h2>Qui peut les voir</h2>
 <ul>
 <li>Votre nom, votre photo et votre identifiant sont visibles par les personnes avec qui vous discutez et par celles qui connaissent votre identifiant.</li>
@@ -47,6 +53,8 @@ a{color:inherit}.brand{text-decoration:none}
 <p>Vos données sont gardées tant que votre compte existe. Un statut expiré est effacé automatiquement, avec son fichier, dans les heures qui suivent. Quand vous supprimez un message, son texte et son fichier sont effacés ; le texte peut rester un temps limité dans d’éventuelles sauvegardes.</p>
 <h2>Vos droits</h2>
 <p>Vous pouvez modifier votre profil dans Break. Pour obtenir une copie de vos données, les corriger ou supprimer votre compte, écrivez à l’adresse d’assistance de Break indiquée sur l’écran de connexion Google. Vous pouvez aussi saisir l’autorité de protection des données de votre pays.</p>
+<h2>Crédits</h2>
+<p>Photos : Freepik. Icônes : Lucide.</p>
 </main>
 </body>
 </html>

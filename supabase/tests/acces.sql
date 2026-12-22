@@ -254,3 +254,41 @@ reset role; set role service_role;
 select public.answer_push(:B, :'conv', 'eeeeeeee-0000-4000-8000-0000000000f1', ' Ok ! '); select public.answer_push(:B, :'conv', 'eeeeeeee-0000-4000-8000-0000000000f1', 'Ok !');
 select pg_temp.refuse(format('select public.answer_push(%L, %L, gen_random_uuid(), ''x'')', :D, :'conv'), 'répondre sans être membre');
 reset role; select pg_temp.ok((select count(*) = 1 from public.messages where id = 'eeeeeeee-0000-4000-8000-0000000000f1' and sender_id = :B and body = 'Ok !'), 'la réponse part une seule fois, au nom de B');
+-- Bloquer : B bloque A.
+reset role; update auth.users set email = 'Bob@Exemple.fr', email_confirmed_at = now() where id = :B; update auth.users set email = 'pas@confirme.fr' where id = :C;
+set role authenticated; select set_config('test.uid', :B, false); insert into public.blocks (blocker_id, blocked_id) values (:B, :A);
+select pg_temp.refuse(format('insert into public.blocks (blocker_id, blocked_id) values (%L, %L)', :C, :A), 'bloquer au nom d’un autre');
+select set_config('test.uid', :A, false);
+select pg_temp.refuse(format('insert into public.messages (conversation_id, sender_id, body) values (%L, %L, ''x'')', :'conv', :A), 'écrire à quelqu’un qui m’a bloqué');
+select pg_temp.refuse(format('select public.start_call(%L, true)', :'conv'), 'appeler quelqu’un qui m’a bloqué');
+select pg_temp.refuse(format('select public.create_group(''Piège'', array[%L]::uuid[])', :B), 'mettre dans un groupe quelqu’un qui m’a bloqué');
+select pg_temp.ok((select count(*) = 0 from public.find_profile('ubbbbbbbb00004000')) and (select count(*) = 0 from public.blocks) and not private.topic_allowed('conv:' || :'conv'), 'A ne trouve plus B, ignore qu’il est bloqué et ne voit plus sa présence');
+select pg_temp.ok(public.start_direct(:B) = :'conv'::uuid, 'l’ancienne discussion reste lisible');
+select encode(sha256(convert_to('mail:bob@exemple.fr', 'UTF8')), 'hex') as km \gset
+select encode(sha256(convert_to('mail:pas@confirme.fr', 'UTF8')), 'hex') as kc \gset
+select pg_temp.ok((select count(*) = 0 from public.match_contacts(array[:'km', :'kc'])), 'contacts : ni bloqué, ni adresse non confirmée');
+reset role; set role service_role; select pg_temp.refuse(format('select public.answer_push(%L, %L, gen_random_uuid(), ''x'')', :A, :'conv'), 'répondre par notification malgré le blocage');
+reset role; set role authenticated; select set_config('test.uid', :B, false); delete from public.blocks; select set_config('test.uid', :A, false);
+insert into public.messages (conversation_id, sender_id, body) values (:'conv', :A, 'Méchant message') returning id as bad \gset
+select pg_temp.ok((select count(*) = 1 from public.match_contacts(array[:'km']) where name = 'Nouveau membre' or name is not null), 'contacts : B est retrouvé une fois débloqué');
+select set_config('test.uid', :B, false); insert into public.settings (user_id, findable) values (:B, false); select set_config('test.uid', :A, false);
+select pg_temp.ok((select count(*) = 0 from public.match_contacts(array[:'km'])), 'contacts : B a choisi de ne pas être retrouvé');
+-- Signaler et modérer : D est modérateur.
+select set_config('test.uid', :C, false); select pg_temp.refuse(format('select public.report(''message'', %L, ''spam'')', :'bad'), 'signaler un message que je ne vois pas');
+select set_config('test.uid', :B, false); select public.report('message', :'bad', 'harcelement', 'Il insiste'); select public.report('message', :'bad', 'harcelement');
+select pg_temp.refuse('select * from public.reports', 'lire les signalements'); select pg_temp.refuse('select * from public.mod_reports()', 'modérer sans en avoir le droit');
+reset role; insert into private.moderators values (:D); set role authenticated; select set_config('test.uid', :D, false);
+select id as rp from public.mod_reports() \gset
+select pg_temp.ok((select count(*) = 1 and min(excerpt) = 'Méchant message' and min(reason) = 'harcelement' from public.mod_reports()), 'le modérateur voit le signalement, une seule fois');
+select public.mod_act(:'rp', 'suspendre'); select set_config('test.uid', :A, false);
+select pg_temp.refuse(format('insert into public.messages (conversation_id, sender_id, body) values (%L, %L, ''x'')', :'conv', :A), 'compte suspendu : écrire');
+select pg_temp.refuse(format('insert into public.statuses (user_id, body) values (%L, ''x'')', :A), 'compte suspendu : publier un statut');
+select set_config('test.uid', :D, false); select public.mod_act(:'rp', 'retablir'); select public.mod_act(:'rp', 'supprimer'); select set_config('test.uid', :A, false);
+select pg_temp.ok((select deleted_at is not null from public.messages where id = :'bad') and (select not suspended and not moderator from public.my_settings()), 'compte rétabli, message supprimé');
+-- Vocal, police, refus d'appel
+insert into public.messages (conversation_id, sender_id, file_path, file_name, file_type, file_size, file_ms, file_wave, file_r2) values (:'conv', :A, :'conv' || '/' || :A || '/eeeeeeee-0000-4000-8000-0000000000aa.m4a', 'Vocal.m4a', 'audio/mp4', 9, 3200, '0123456789abcdef', true);
+select pg_temp.ok((select last_file_wave is not null from public.my_conversations() where id = :'conv'), 'message vocal');
+insert into public.statuses (user_id, body, font) values (:A, 'Joli', 'caveat'); select pg_temp.refuse(format('insert into public.statuses (user_id, body, font) values (%L, ''x'', ''comic'')', :A), 'police inconnue');
+select public.start_call(:'conv', true) as cz \gset
+reset role; set role service_role; select public.decline_push(:C, :'cz'); select public.decline_push(:B, :'cz');
+reset role; select pg_temp.ok((select ended_at is not null from public.calls where id = :'cz') and (select count(*) = 0 from public.call_people where call_id = :'cz' and user_id = :C), 'B refuse l’appel depuis la notification');

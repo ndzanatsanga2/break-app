@@ -3,6 +3,7 @@
 import webpush from 'npm:web-push@3.6.7';
 import { createClient } from 'npm:@supabase/supabase-js@2.121.0';
 
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void };
 const env = (k: string) => (Deno.env.get(k) ?? '').trim();
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Max-Age': '86400' };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
@@ -27,32 +28,43 @@ async function unseal(hook: string, token: unknown) {
   const good = await mac(hook, `${user}.${conv}.${exp}`); let d = good.length ^ sig.length; for (let i = 0; i < good.length; i++) d |= good.charCodeAt(i) ^ (sig.charCodeAt(i) || 0);
   return d === 0 ? { user, conv } : null;
 }
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+// Envoie une notification à chaque appareil concerné ; renvoie le nombre d'appareils encore à prévenir.
+async function send(c: Config, kind: string, id: string) {
+  const { data, error } = await db.rpc('push_targets', { p_kind: kind, p_id: id }); if (error) throw error;
+  const gone: string[] = []; let sent = 0;
+  await Promise.all((data ?? []).map(async (t: Record<string, string>) => {
+    try {
+      const d = webpush.generateRequestDetails({ endpoint: t.endpoint, keys: { p256dh: t.p256dh, auth: t.auth } },
+        JSON.stringify({ kind, title: t.title, body: t.body, tag: t.tag, url: t.url, icon: t.icon, ...(kind === 'missed' ? {} : { token: await seal(c.hook, t.user_id, t.conversation_id) }) }),
+        { vapidDetails: { subject: 'https://break-app-vert.vercel.app', publicKey: c.public_key, privateKey: c.private_key }, TTL: kind === 'call' ? 15 : 86400, urgency: 'high' });
+      const r = await fetch(d.endpoint, { method: 'POST', headers: d.headers as HeadersInit, body: d.body, redirect: 'error', signal: AbortSignal.timeout(10000) });
+      if (r.ok) sent++; else { if (r.status === 404 || r.status === 410) gone.push(t.endpoint); console.error('envoi', r.status, new URL(t.endpoint).host, (await r.text()).slice(0, 200)); }
+    } catch (e) { console.error('envoi', (e as Error).message); }
+  }));
+  if (gone.length) await db.rpc('forget_push', { p_endpoints: gone });
+  return { sent, gone: gone.length };
+}
+// Un appel sonne plusieurs fois, tant que personne n'a répondu, refusé ou raccroché.
+async function ring(c: Config, id: string) { for (let k = 0; k < 4; k++) { await new Promise(ok => setTimeout(ok, 9000)); if (!(await send(c, 'call', id)).sent) return; } }
 
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
   try {
     const c = await load(), b = await req.json().catch(() => ({}));
     if (b.action === 'key') return json({ key: c.public_key });
-    if (b.action === 'reply' || b.action === 'read') {
+    if (['reply', 'read', 'decline'].includes(b.action)) {
       const t = await unseal(c.hook, b.token); if (!t) return json({ message: 'Notification expirée' }, 403);
+      if (b.action === 'decline') { if (!UUID.test(b.call ?? '')) return json({ message: 'Appel inconnu' }, 400); const { error } = await db.rpc('decline_push', { p_user: t.user, p_call: b.call }); if (error) throw error; return json({ ok: true }); }
       const text = b.action === 'reply' ? String(b.text ?? '').trim() : '';
-      if (b.action === 'reply' && (!text || text.length > 8000 || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(b.id ?? ''))) return json({ message: 'Réponse refusée' }, 400);
+      if (b.action === 'reply' && (!text || text.length > 8000 || !UUID.test(b.id ?? ''))) return json({ message: 'Réponse refusée' }, 400);
       const { error } = await db.rpc('answer_push', { p_user: t.user, p_conversation: t.conv, p_message: text ? b.id : null, p_body: text || null });
       if (error) { if (error.code === '22023') return json({ message: error.message }, 400); throw error; } return json({ ok: true });
     }
     if (req.headers.get('x-hook') !== c.hook) return json({ message: 'Refusé' }, 403);
-    const { data, error } = await db.rpc('push_targets', { p_kind: b.kind, p_id: b.id }); if (error) throw error;
-    const gone: string[] = [], call = b.kind === 'call'; let sent = 0;
-    await Promise.all((data ?? []).map(async (t: Record<string, string>) => {
-      try {
-        const d = webpush.generateRequestDetails({ endpoint: t.endpoint, keys: { p256dh: t.p256dh, auth: t.auth } },
-          JSON.stringify({ kind: b.kind, title: t.title, body: t.body, tag: t.tag, url: t.url, icon: t.icon, ...(b.kind === 'message' ? { token: await seal(c.hook, t.user_id, t.conversation_id) } : {}) }),
-          { vapidDetails: { subject: 'https://break-app-vert.vercel.app', publicKey: c.public_key, privateKey: c.private_key }, TTL: call ? 40 : 86400, urgency: 'high' });
-        const r = await fetch(d.endpoint, { method: 'POST', headers: d.headers as HeadersInit, body: d.body, redirect: 'error', signal: AbortSignal.timeout(10000) });
-        if (r.ok) sent++; else { if (r.status === 404 || r.status === 410) gone.push(t.endpoint); console.error('envoi', r.status, new URL(t.endpoint).host, (await r.text()).slice(0, 200)); }
-      } catch (e) { console.error('envoi', (e as Error).message); }
-    }));
-    if (gone.length) await db.rpc('forget_push', { p_endpoints: gone });
-    return json({ sent, gone: gone.length });
+    const r = await send(c, b.kind, b.id);
+    if (b.kind === 'call' && r.sent) EdgeRuntime.waitUntil(ring(c, b.id).catch(e => console.error('sonnerie', (e as Error).message)));
+    return json(r);
   } catch (e) { console.error('notifier', (e as Error)?.message ?? e); return json({ message: 'Erreur des notifications' }, 500); }
 });
