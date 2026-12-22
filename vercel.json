@@ -38,7 +38,7 @@
   ],
   "redirects": [
     {
-      "source": "/demo/:x*",
+      "source": "/demo/(.*)",
       "destination": "/",
       "permanent": false
     }
