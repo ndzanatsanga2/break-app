@@ -2,7 +2,7 @@
 
 Messagerie instantanée installable (PWA) : discussions, groupes, statuts, canaux, appels vidéo, gros fichiers.
 
-**État : étape 2.** Comptes, discussions à deux, groupes et messages en temps réel fonctionnent avec Supabase. La connexion attend l'activation de Google (puis des SMS) dans le projet Supabase. Statuts, canaux, appels et fichiers sont visibles dans la démonstration, à l'adresse `/demo/`, où tout est simulé.
+**État : étape 3 en cours.** Comptes, discussions à deux, groupes et messages en temps réel fonctionnent avec Supabase, ainsi que l'envoi de photos, vidéos et fichiers jusqu'à 50 Mo (limite de l'offre gratuite, à lever avec Cloudflare R2). À faire : nettoyer les fichiers d'un groupe quand il disparaît. La connexion se fait avec Google ; les SMS restent à activer. Statuts, canaux et appels sont visibles dans la démonstration, à l'adresse `/demo/`, où tout est simulé.
 
 ## Lancer en local
 

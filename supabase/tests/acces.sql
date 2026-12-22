@@ -66,3 +66,26 @@ select pg_temp.refuse(format('select public.start_direct(%L)', :B), 'appel sans 
 reset role; set role anon;
 select pg_temp.refuse('select * from public.profiles', 'visiteur lit les profils');
 select pg_temp.refuse('select * from public.find_profile(''x'')', 'visiteur cherche un profil');
+-- Fichiers : A et B discutent toujours, C est extérieur.
+reset role; set role authenticated; select set_config('test.uid', :A, false);
+select :'conv' || '/' || :A || '/dddddddd-0000-4000-8000-000000000004.jpg' as f \gset
+insert into storage.objects values ('fichiers', :'f'), ('fichiers', :'f' || '.jpg');
+insert into public.messages (conversation_id, sender_id, file_path, file_name, file_type, file_size) values (:'conv', :A, :'f', 'a.jpg', 'image/jpeg', 9) returning id as fm \gset
+select pg_temp.ok((select last_file_type = 'image/jpeg' and last_body is null from public.my_conversations() where id = :'conv'), 'message avec fichier sans texte');
+select pg_temp.refuse(format('insert into public.messages (conversation_id, sender_id) values (%L, %L)', :'conv', :A), 'message vide');
+select pg_temp.refuse(format('insert into public.messages (conversation_id, sender_id, file_path) values (%L, %L, %L)', :'conv', :A, :'f'), 'fichier incomplet');
+select pg_temp.refuse(format('insert into public.messages (conversation_id, sender_id, file_path, file_name, file_type, file_size) values (%L, %L, %L, ''a'', ''image/jpeg'', 9)', :'conv', :A, replace(:'f', '/' || :A, '/' || :B)), 'joindre le fichier d’un autre');
+select pg_temp.refuse(format('insert into storage.objects values (''fichiers'', %L)', replace(:'f', '/' || :A, '/' || :B)), 'déposer dans le dossier d’un autre');
+select pg_temp.refuse('insert into storage.objects values (''fichiers'', ''nimporte/quoi'')', 'chemin mal formé');
+select set_config('test.uid', :B, false);
+select pg_temp.ok((select count(*) = 2 from storage.objects), 'B voit le fichier de A');
+delete from storage.objects;
+select set_config('test.uid', :C, false);
+select pg_temp.ok((select count(*) = 0 from storage.objects), 'C ne voit pas le fichier');
+select pg_temp.refuse(format('insert into storage.objects values (''fichiers'', %L)', :'conv' || '/' || :C || '/dddddddd-0000-4000-8000-000000000004.jpg'), 'C dépose chez les autres');
+reset role; select pg_temp.ok((select count(*) = 2 from storage.objects), 'B n’a pas pu effacer le fichier de A');
+set role anon; select pg_temp.ok((select count(*) = 0 from storage.objects), 'un visiteur ne voit aucun fichier');
+reset role; set role authenticated; select set_config('test.uid', :A, false);
+delete from storage.objects; select public.delete_message(:'fm');
+select pg_temp.ok((select file_path is null and file_name is null from public.messages where id = :'fm'), 'fichier détaché à la suppression');
+reset role; select pg_temp.ok((select count(*) = 0 from storage.objects), 'A efface son fichier');

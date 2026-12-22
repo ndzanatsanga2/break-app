@@ -129,3 +129,12 @@ a.b{text-decoration:none}#auth form{display:grid;gap:18px}#sheet form:not(.row){
 .act{width:32px;height:28px;display:grid;place-items:center;margin:-4px -6px -4px 0;border-radius:14px;opacity:.7}.act:hover{opacity:1;background:var(--soft)}.act svg{width:17px;height:17px}
 .emo button{min-height:48px;border-radius:12px;display:grid;place-items:center}.emo button:hover,.emo [aria-pressed=true]{background:var(--soft)}
 #rows .empty h3{margin-top:4px}.only-m{display:none}@media(max-width:760px){.only-m{display:grid}.only-d{display:none}#rail .mini{width:22px;height:22px;font-size:11px}}
+
+/* Photos, vidéos, fichiers */
+#toast{inset:auto auto 100px 50%;margin:0;border:0}
+.shot{display:block;position:relative;width:min(300px,100%)}.m.pic2{width:310px}.m .shot .big{display:block;width:100%;max-height:none;background:var(--soft)}.shot .play{position:absolute;inset:0;margin:auto;width:56px;height:56px;background:#22091FB8}.len{position:absolute;left:8px;bottom:8px;background:#22091FB8;color:#fff;font-size:13px;font-weight:600;padding:2px 9px;border-radius:10px}
+.m.pic2 .tx{display:block;padding:7px 8px 0}.m.pic2 .name,.m.pic2 .up{padding:2px 8px}.m.pic2 .h{padding-top:3px}
+.doc{display:flex;align-items:center;gap:12px;width:min(270px,100%);padding:3px 0}.up{width:auto;min-width:min(230px,100%)}.up .ib{width:40px;height:36px}.up .row{gap:2px}
+.thumbs{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:12px;max-height:44dvh;overflow:auto}.thumbs figure{margin:0;position:relative}.thumbs img,.thumbs figure>span{width:100%;height:150px;border-radius:14px;background:var(--soft);display:grid;place-items:center;object-fit:cover}.thumbs figure:only-child img{height:260px;object-fit:contain}.thumbs figcaption{font-size:13px;color:var(--mut);margin-top:4px}.thumbs .ib{position:absolute;top:4px;right:4px;background:var(--bg)}
+#view[open]{display:flex;flex-direction:column}#view .vb{display:flex;align-items:center;gap:4px;padding:max(10px,env(safe-area-inset-top)) 12px 10px 20px;font-weight:700}#view>img,#view>video{flex:1;min-height:0;width:100%;object-fit:contain}
+@media(max-width:760px){.m.pic2{width:min(310px,82vw)}.m .shot .big{width:100%}}

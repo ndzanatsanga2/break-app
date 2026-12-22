@@ -6,7 +6,7 @@ const I = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n]
 const ib = (n, a, l, v = '') => `<button type="button" class="ib" data-a="${a}" data-v="${esc(v)}" aria-label="${l}" title="${l}">${I(n)}</button>`;
 const logo = () => '<img src="/icons/icon.svg" alt="">';
 const G = `<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.500c3.500 0 6.700 1.200 9.200 3.600l6.900-6.900C35.900 2.400 30.500 0 24 0 14.600 0 6.500 5.400 2.600 13.200l8 6.200C12.400 13.700 17.700 9.500 24 9.500z"/><path fill="#4285F4" d="M47 24.600c0-1.600-.2-3.100-.4-4.600H24v9h12.900c-.6 3-2.200 5.500-4.800 7.200l7.700 6C44.400 38 47 31.800 47 24.600z"/><path fill="#FBBC05" d="M10.500 28.600a14.500 14.500 0 0 1 0-9.200l-8-6.200a24 24 0 0 0 0 21.600l8-6.200z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.400-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z"/></svg>`;
-let tt; const toast = t => { const o = $('#toast'); o.textContent = t; o.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => o.classList.remove('on'), 3200); };
+let tt; const toast = t => { const o = $('#toast'); o.textContent = t; if (o.showPopover) { o.popover = 'manual'; if (o.matches(':popover-open')) o.hidePopover(); o.showPopover(); } o.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => o.classList.remove('on'), 3200); };
 const HUES = ['#B3264C', '#5B2151', '#17695A', '#2B4C9B', '#A14600', '#6A4C93'];
 // Photo si elle existe, sinon initiales sur une couleur stable.
 function av(name, url, seed = name, cls = 'av') {
@@ -79,7 +79,7 @@ async function enter() {
   $('#auth').hidden = true; $('#app').hidden = false; draw();
   await refresh(); listen(); invite();
 }
-function signedOut() { opening = null; stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
+function signedOut() { opening = null; ups.forEach(m => m.tus.abort()); ups.clear(); urls.clear(); $('#view').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
 // Lien d'invitation : https://…/?u=identifiant, gardé pendant la connexion.
 const store = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
 function invite() { const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
@@ -102,7 +102,8 @@ const conv = id => S.convs.find(c => c.id === id), people = id => S.mem.get(id) 
 const title = c => c.kind === 'group' ? c.name : other(c.id)?.name || 'Compte supprimé';
 const pic = (c, cls) => c.kind === 'group' ? av(c.name, c.avatar_url, c.id, cls) : av(title(c), other(c.id)?.avatar_url, other(c.id)?.id || c.id, cls);
 const contacts = () => { const m = new Map(); S.mem.forEach(l => l.forEach(p => p.id !== S.me.id && m.set(p.id, p))); return [...m.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr')); };
-const MSG = 'id,conversation_id,sender_id,body,reply_to,created_at,deleted_at,reactions(user_id,emoji)';
+const FILE = ['file_path', 'file_name', 'file_type', 'file_size', 'file_w', 'file_h'];
+const MSG = 'id,conversation_id,sender_id,body,' + FILE.join() + ',reply_to,created_at,deleted_at,reactions(user_id,emoji)';
 function merge(cid, list) {
   const m = new Map((S.msgs.get(cid) || []).map(x => [x.id, x])); list.forEach(x => m.set(x.id, x));
   S.msgs.set(cid, [...m.values()].sort((a, b) => new Date(a.created_at) - new Date(b.created_at)));
@@ -117,7 +118,7 @@ async function load(cid, older) {
   if (!older && have.length && l.length === 50 && !l.some(m => have.some(h => h.id === m.id))) { S.msgs.set(cid, have.filter(m => m.pending || m.failed)); S.more.set(cid, true); }
   merge(cid, l);
   const miss = [...new Set(l.map(m => m.reply_to).filter(r => r && !known.has(r)))];
-  if (miss.length) (await run(sb.from('messages').select('id,sender_id,body').in('id', miss))).forEach(m => quotes.set(m.id, m));
+  if (miss.length) (await run(sb.from('messages').select('id,sender_id,body,file_type,file_name').in('id', miss))).forEach(m => quotes.set(m.id, m));
 }
 const quotes = new Map();
 async function readNow() {
@@ -176,7 +177,7 @@ function rows() {
   const q = S.q.trim().toLowerCase();
   o.innerHTML = S.convs.filter(c => (S.filter === 'all' || (S.filter === 'new' ? c.unread > 0 : c.kind === 'group')) && title(c).toLowerCase().includes(q)).map(c => {
     const p = c.last_sender === S.me.id ? 'Vous : ' : c.kind === 'group' && c.last_sender ? (people(c.id).find(x => x.id === c.last_sender)?.name.split(' ')[0] || 'Ancien membre') + ' : ' : '';
-    const d = dayName(c.last_message_at), t = c.last_deleted ? deleted : c.last_body ? p + c.last_body : c.kind === 'group' ? 'Groupe créé, dites bonjour' : 'Dites bonjour';
+    const d = dayName(c.last_message_at), t = c.last_deleted ? deleted : c.last_body || c.last_file_type ? p + brief({ body: c.last_body, file_type: c.last_file_type, file_name: c.last_file_name }) : c.kind === 'group' ? 'Groupe créé, dites bonjour' : 'Dites bonjour';
     return `<button class="it" data-a="chat" data-v="${c.id}" ${S.chat === c.id ? 'aria-current="true"' : ''}>${pic(c)}<span class="grow"><span class="top"><b class="cut">${esc(title(c))}</b><time>${d === 'Aujourd’hui' ? hm(c.last_message_at) : d}</time></span><span class="sub"><span class="cut">${esc(t)}</span>${c.muted ? I('bell-off') : ''}${c.unread > 0 ? `<span class="n">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</span></span></button>`;
   }).join('') || '<div class="empty"><p class="mut">Aucune discussion ne correspond.</p></div>';
 }
@@ -186,7 +187,7 @@ function pane() {
     const [i, t, d] = LATER[S.tab] ? [LATER[S.tab][0], 'Bientôt disponible', LATER[S.tab][2]] : S.tab === 'settings' ? ['appel', 'Break, partout avec vous', 'Installez l’application pour la retrouver sur votre écran d’accueil.'] : ['groupe', 'Choisissez une discussion', 'Ou réunissez tout le monde dans un groupe.'];
     return void ($('#pane').innerHTML = `<div class="empty"><img src="/img/i-${i}.jpg" alt=""><h2>${t}</h2><p class="mut">${d}</p>${LATER[S.tab] ? '<a class="b sm" href="/demo/">Voir la démonstration</a>' : S.tab === 'settings' ? '<button class="b sm" data-a="install">Installer</button>' : '<button class="b sm" data-a="newgroup">Créer un groupe</button>'}</div>`);
   }
-  $('#pane').innerHTML = `<header class="bar">${ib('arrow-left', 'back', 'Retour').replace('"ib"', '"ib back"')}<button class="who" data-a="info" id="hd"></button>${ib('ellipsis-vertical', 'info', 'Infos')}</header><div id="log" tabindex="0" aria-label="Messages"></div><div id="rep"></div><form id="comp" data-f="send"><textarea id="txt" rows="1" maxlength="8000" placeholder="Votre message" aria-label="Votre message"></textarea><button class="ib go" aria-label="Envoyer">${I('send')}</button></form>`;
+  $('#pane').innerHTML = `<header class="bar">${ib('arrow-left', 'back', 'Retour').replace('"ib"', '"ib back"')}<button class="who" data-a="info" id="hd"></button>${ib('ellipsis-vertical', 'info', 'Infos')}</header><div id="log" tabindex="0" aria-label="Messages"></div><div id="rep"></div><form id="comp" data-f="send">${ib('paperclip', 'attach', 'Joindre une photo, une vidéo ou un fichier')}<textarea id="txt" rows="1" maxlength="8000" placeholder="Votre message" aria-label="Votre message"></textarea><button class="ib go" aria-label="Envoyer">${I('send')}</button></form>`;
   head(); log();
 }
 function head() {
@@ -203,17 +204,20 @@ function log(keep) {
   const who = new Map(people(c.id).map(p => [p.id, p])), reads = people(c.id).filter(p => p.id !== S.me.id).map(p => new Date(p.read));
   const nameOf = id => id === S.me.id ? 'Vous' : who.get(id)?.name || 'Ancien membre';
   let day = '', prev = null;
+  const kept = new Map([...o.querySelectorAll('img.big')].map(i => [i.src, i]));
   o.innerHTML = (S.more.get(c.id) ? '<button class="b alt sm" style="align-self:center" data-a="older">Messages précédents</button>' : '') + (l.length ? '' : '<div class="day">Aucun message pour le moment</div>') + l.map(m => {
     const mine = m.sender_id === S.me.id, d = dayName(m.created_at), nd = d !== day, first = nd || prev !== m.sender_id; day = d; prev = m.sender_id;
     const q = m.reply_to && (l.find(x => x.id === m.reply_to) || quotes.get(m.reply_to)), rs = Object.entries((m.reactions || []).reduce((a, r) => (a[r.emoji] = (a[r.emoji] || 0) + 1, a), {}));
-    const seen = reads.length && reads.every(r => r >= new Date(m.created_at)), st = !mine || m.deleted_at ? '' : m.failed ? '' : m.pending ? 'Envoi…' : `<span class="${seen ? 'read' : ''}" role="img" aria-label="${seen ? 'Lu' : 'Envoyé'}">${I(seen ? 'check-check' : 'check')}</span>`;
-    return (nd ? `<div class="day">${d}</div>` : '') + `<div class="m ${mine ? 'me' : ''} ${first ? 'first' : ''} ${rs.length ? 'r' : ''}" data-m="${m.id}">${c.kind === 'group' && !mine && first ? `<div class="name">${esc(nameOf(m.sender_id))}</div>` : ''}
-      ${m.deleted_at ? `<i class="mut">${deleted}</i>` : `${m.reply_to ? `<div class="q"><b>${esc(q ? nameOf(q.sender_id) : '')}</b><span class="cut" style="display:block">${esc(q ? q.body || deleted : 'Message')}</span></div>` : ''}<span class="tx">${linkify(m.body)}</span>`}
+    const seen = reads.length && reads.every(r => r >= new Date(m.created_at)), st = !mine || m.deleted_at ? '' : m.failed ? '' : m.pending ? (m.tus && !m.sent ? '' : 'Envoi…') : `<span class="${seen ? 'read' : ''}" role="img" aria-label="${seen ? 'Lu' : 'Envoyé'}">${I(seen ? 'check-check' : 'check')}</span>`;
+    return (nd ? `<div class="day">${d}</div>` : '') + `<div class="m ${mine ? 'me' : ''} ${first ? 'first' : ''} ${rs.length ? 'r' : ''} ${pictured(m) ? 'pic2' : ''}" data-m="${m.id}">${c.kind === 'group' && !mine && first ? `<div class="name">${esc(nameOf(m.sender_id))}</div>` : ''}
+      ${m.deleted_at ? `<i class="mut">${deleted}</i>` : `${m.reply_to ? `<div class="q"><b>${esc(q ? nameOf(q.sender_id) : '')}</b><span class="cut" style="display:block">${esc(q ? brief(q) : 'Message')}</span></div>` : ''}${m.file_path ? media(m) : ''}${m.body ? `<span class="tx">${linkify(m.body)}</span>` : ''}`}
       <div class="h">${m.failed ? `<button class="miss" data-a="resend" data-v="${m.id}">Non envoyé, réessayer</button>` : hm(m.created_at) + ' ' + st}${m.deleted_at || m.pending || m.failed ? '' : `<button class="act" data-a="act" data-v="${m.id}" aria-label="Actions sur le message">${I('smile')}</button>`}</div>${rs.length ? `<span class="re">${rs.map(([e, n]) => esc(e) + (n > 1 ? ' ' + n : '')).join(' ')}</span>` : ''}</div>`;
   }).join('');
+  o.querySelectorAll('img.big').forEach(i => { const k = kept.get(i.src); if (k && k !== i) { k.style.cssText = i.style.cssText; i.replaceWith(k); } });
+  sign(l.flatMap(m => m.file_path && pictured(m) ? [shown(m)] : []));
   o.scrollTop = keep && !atEnd ? top : atEnd || !keep ? o.scrollHeight : top;
 }
-function replyBar() { const m = S.reply; $('#rep').innerHTML = m ? `<div class="row" style="padding:8px 12px 0;background:var(--bg)"><div class="q grow" style="margin:0"><b>Réponse à ${m.sender_id === S.me.id ? 'vous-même' : esc(people(S.chat).find(p => p.id === m.sender_id)?.name || 'un ancien membre')}</b><span class="cut" style="display:block">${esc(m.body)}</span></div>${ib('x', 'unreply', 'Annuler la réponse')}</div>` : ''; }
+function replyBar() { const m = S.reply; $('#rep').innerHTML = m ? `<div class="row" style="padding:8px 12px 0;background:var(--bg)"><div class="q grow" style="margin:0"><b>Réponse à ${m.sender_id === S.me.id ? 'vous-même' : esc(people(S.chat).find(p => p.id === m.sender_id)?.name || 'un ancien membre')}</b><span class="cut" style="display:block">${esc(brief(m))}</span></div>${ib('x', 'unreply', 'Annuler la réponse')}</div>` : ''; }
 const grow = () => { const t = $('#txt'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 140) + 'px'; };
 
 async function openChat(id) {
@@ -222,11 +226,94 @@ async function openChat(id) {
 }
 async function deliver(m) {
   m.pending = true; m.failed = false; if (S.chat === m.conversation_id) log();
-  const { error } = await sb.from('messages').insert({ id: m.id, conversation_id: m.conversation_id, sender_id: m.sender_id, body: m.body, reply_to: m.reply_to });
+  const { error } = await sb.from('messages').insert({ id: m.id, conversation_id: m.conversation_id, sender_id: m.sender_id, body: m.body, reply_to: m.reply_to, ...(m.file_path ? Object.fromEntries(FILE.map(k => [k, m[k]])) : {}) });
   if (error && error.code !== '23505') { m.pending = false; m.failed = true; if (S.chat === m.conversation_id) log(); return; }
   try { merge(m.conversation_id, await run(sb.from('messages').select(MSG).eq('id', m.id))); } catch { m.pending = false; }
   if (S.chat === m.conversation_id) log(); soonRefresh();
 }
+
+/* ---------- Photos, vidéos, fichiers ---------- */
+const MAX = 50 * 1024 * 1024, TTL = 4 * 3600, box = sb.storage.from('fichiers');
+const size = n => n < 1e3 ? n + ' o' : n < 1048576 ? Math.ceil(n / 1024) + ' Ko' : n < 1073741824 ? (n / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: n < 10485760 ? 1 : 0 }) + ' Mo' : (n / 1073741824).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' Go';
+const isPhoto = m => /^image\//.test(m.file_type || '') && !!m.file_w, isVideo = m => /^video\//.test(m.file_type || '');
+const pictured = m => !m.deleted_at && (isPhoto(m) || isVideo(m)), shown = m => isVideo(m) ? m.file_path + '.jpg' : m.file_path;
+const brief = m => m.body || (!m.file_type ? deleted : isVideo(m) ? 'Vidéo' : /^image\//.test(m.file_type) ? 'Photo' : m.file_name || 'Fichier');
+// Adresses temporaires : le stockage est privé.
+const urls = new Map(), ups = new Map();
+async function sign(paths) {
+  const now = Date.now(), need = [...new Set(paths)].filter(p => !(urls.get(p)?.exp > now)); if (!need.length) return;
+  need.forEach(p => urls.set(p, { exp: now + 15e3 }));
+  try { (await run(box.createSignedUrls(need, TTL))).forEach(x => urls.set(x.path, { url: x.signedUrl, exp: now + (x.signedUrl ? TTL - 600 : 60) * 1e3 })); }
+  catch { need.forEach(p => urls.delete(p)); return; }
+  log(true);
+}
+const local = (path, blob) => urls.set(path, { url: URL.createObjectURL(blob), exp: Infinity });
+function media(m) {
+  const up = m.tus && !m.sent ? `<div class="up" id="up-${m.id}">${barHTML(m)}</div>` : '', u = urls.get(shown(m))?.url;
+  if (pictured(m)) {
+    const st = `aspect-ratio:${Math.min(1.8, Math.max(.75, (m.file_w || 4) / (m.file_h || 3))).toFixed(3)}`, v = isVideo(m);
+    return `<button class="shot" data-a="view" data-v="${m.id}" aria-label="${v ? 'Lire la vidéo' : 'Agrandir la photo'}">${u ? `<img class="big" src="${esc(u)}" alt="" style="${st}">` : `<span class="big" style="${st}"></span>`}${v ? `<span class="play">${I('play')}</span><span class="len">${size(m.file_size)}</span>` : ''}</button>${up}`;
+  }
+  return `<button class="doc" data-a="download" data-v="${m.id}" ${up ? 'disabled' : ''}><span class="play">${I('file')}</span><span class="grow"><b class="cut" style="display:block">${esc(m.file_name)}</b><span class="s">${size(m.file_size)}</span></span></button>${up}`;
+}
+const barHTML = m => `<div class="track"><i style="width:${m.p || 0}%"></i></div><div class="row s"><span class="grow" role="status">${m.failed ? 'Envoi interrompu' : m.paused ? 'En pause' : Math.floor(m.p || 0) + ' %'}</span>${m.failed ? '' : ib(m.paused ? 'play' : 'pause', 'pause', m.paused ? 'Reprendre' : 'Mettre en pause', m.id)}${ib('x', 'cancel', 'Annuler l’envoi', m.id)}</div>`;
+const bar = m => { const o = document.getElementById('up-' + m.id); if (o) o.innerHTML = barHTML(m); };
+// Photo : réduite et réenregistrée, ce qui retire aussi le lieu de prise de vue. Vidéo : une image d'aperçu.
+const toBlob = (src, w, h, max) => new Promise((ok, no) => { const k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(src, 0, 0, c.width, c.height); c.toBlob(b => b ? ok({ b, w: c.width, h: c.height }) : no(Error('image')), 'image/jpeg', .85); });
+async function photo(f) {
+  const u = URL.createObjectURL(f), i = new Image(); i.src = u;
+  try { await i.decode(); if (f.type === 'image/gif') return { b: f, w: i.naturalWidth, h: i.naturalHeight }; return await toBlob(i, i.naturalWidth, i.naturalHeight, 2048); } finally { URL.revokeObjectURL(u); }
+}
+async function poster(f) {
+  const u = URL.createObjectURL(f), v = document.createElement('video'); v.muted = v.playsInline = true; v.preload = 'auto';
+  const wait = (ev, go) => new Promise((ok, no) => { const t = setTimeout(() => no(Error('video')), 6000); v.addEventListener(ev, () => { clearTimeout(t); ok(); }, { once: true }); v.addEventListener('error', () => { clearTimeout(t); no(Error('video')); }, { once: true }); go(); });
+  try { await wait('loadeddata', () => { v.src = u; v.load(); }); await wait('seeked', () => { v.currentTime = Math.min(.2, (v.duration || 1) / 2); }); return { ...await toBlob(v, v.videoWidth, v.videoHeight, 720), vw: v.videoWidth, vh: v.videoHeight }; }
+  catch { return null; } finally { v.removeAttribute('src'); v.load(); URL.revokeObjectURL(u); }
+}
+const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true, hidden: true }); document.body.append(input);
+function pick(accept, raw) { input.accept = accept; input.value = ''; input.onchange = () => choose([...input.files], raw); input.click(); }
+let chosen = null;
+async function choose(files, raw) {
+  if (!files.length || !S.chat) return;
+  if (files.length > 10) toast('Dix fichiers à la fois au maximum');
+  const chat = S.chat, list = []; sheet('Préparation…', '<p class="mut" role="status">Un instant.</p>');
+  for (const f of files.slice(0, 10)) {
+    const type = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(f.type) ? f.type : 'application/octet-stream', x = { name: f.name || 'fichier', type, blob: f };
+    if (!raw && /^image\//.test(type) && type !== 'image/svg+xml') try { const p = await photo(f); x.blob = p.b; x.w = p.w; x.h = p.h; x.type = p.b.type; if (p.b !== f) x.name = x.name.replace(/\.[^.]*$/, '') + '.jpg'; } catch {}
+    if (/^video\//.test(type)) { const p = await poster(f); if (p) { x.thumb = p.b; x.w = p.vw; x.h = p.vh; } }
+    if (x.blob.size) list.push(x);
+  }
+  if (S.chat !== chat || !$('#sheet').open) return;
+  const big = list.filter(x => x.blob.size > MAX), ok = list.filter(x => x.blob.size <= MAX);
+  if (!ok.length) { return sheet('Fichier trop lourd', `<p>${big.length ? `${esc(big[0].name)} pèse ${size(big[0].blob.size)}. La limite est de ${size(MAX)} pour le moment.` : 'Ce fichier est vide.'}</p><button class="b" data-a="close">D’accord</button>`); }
+  chosen = { chat, list: ok, big: big.length }; preview();
+}
+function preview() {
+  const cap = $('#cap')?.value || '', n = chosen.list.length;
+  sheet(n > 1 ? `Envoyer ${n} fichiers` : 'Envoyer', `<div class="thumbs">${chosen.list.map((x, i) => { const b = x.thumb || (x.w && /^image\//.test(x.type) ? x.blob : null); if (b && !x.url) x.url = URL.createObjectURL(b); return `<figure>${x.url ? `<img src="${x.url}" alt="">` : `<span>${I(/^video\//.test(x.type) ? 'video' : 'file')}</span>`}<figcaption class="cut">${esc(x.name)}<br>${size(x.blob.size)}</figcaption>${n > 1 ? ib('x', 'unpick', 'Retirer', i) : ''}</figure>`; }).join('')}</div>${chosen.big ? `<p class="miss">${chosen.big > 1 ? chosen.big + ' fichiers dépassent' : 'Un fichier dépasse'} ${size(MAX)} et ne ${chosen.big > 1 ? 'partiront' : 'partira'} pas.</p>` : ''}<form data-f="sendfiles"><label>Légende<input id="cap" maxlength="1000" value="${esc(cap)}" placeholder="Facultative"></label><button class="b">Envoyer</button></form>`);
+}
+const shortName = n => { if (n.length <= 200) return n; const e = n.match(/\.[^.]{1,8}$/)?.[0] || ''; return n.slice(0, 200 - e.length) + e; };
+function upload(m) {
+  m.pending = true; m.failed = m.paused = false; ups.set(m.id, m); if (S.chat === m.conversation_id) log(true); m.tus.start();
+}
+function prepare(x, body, reply) {
+  const id = crypto.randomUUID(), ext = x.name.match(/\.([a-z0-9]{1,8})$/i)?.[1].toLowerCase(), path = `${chosen.chat}/${S.me.id}/${id}${ext ? '.' + ext : ''}`;
+  const m = { id, conversation_id: chosen.chat, sender_id: S.me.id, body, reply_to: reply, created_at: new Date().toISOString(), reactions: [], file_path: path, file_name: shortName(x.name), file_type: x.type, file_size: x.blob.size, file_w: x.w || null, file_h: x.h || null, p: 0 };
+  local(path, x.blob); if (x.thumb) local(path + '.jpg', x.thumb);
+  m.tus = new tus.Upload(x.blob, { endpoint: CONFIG.url + '/storage/v1/upload/resumable', chunkSize: 6 * 1024 * 1024, retryDelays: [0, 1000, 3000, 5000, 10000, 20000], uploadDataDuringCreation: true, storeFingerprintForResuming: false,
+    headers: { apikey: CONFIG.key }, metadata: { bucketName: 'fichiers', objectName: path, contentType: x.type, cacheControl: '3600' },
+    onBeforeRequest: async q => { const { data } = await sb.auth.getSession(); q.setHeader('Authorization', 'Bearer ' + (data.session?.access_token || '')); },
+    onProgress: (a, b) => { m.p = a / b * 100; bar(m); },
+    onError: () => { if (!ups.has(id)) return; m.pending = false; m.failed = true; if (S.chat === m.conversation_id) log(true); },
+    onSuccess: async () => { if (!ups.has(id)) return; if (x.thumb) try { await box.upload(path + '.jpg', x.thumb, { contentType: 'image/jpeg' }); } catch {} if (!ups.delete(id)) return; m.sent = true; deliver(m); } });
+  if (!S.msgs.has(m.conversation_id)) S.msgs.set(m.conversation_id, []);
+  merge(m.conversation_id, [m]); return m;
+}
+addEventListener('beforeunload', e => { if ([...ups.values()].some(m => m.pending)) e.preventDefault(); });
+addEventListener('paste', e => { const f = [...e.clipboardData?.files || []]; if (f.length && S.chat && !document.querySelector('dialog[open]')) { e.preventDefault(); choose(f, false); } });
+addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
+addEventListener('drop', e => { const f = [...e.dataTransfer?.files || []]; if (f.length) { e.preventDefault(); if (S.chat && !document.querySelector('dialog[open]')) choose(f, false); } });
+$('#view').addEventListener('close', e => { e.target.innerHTML = ''; });
 
 /* ---------- Fenêtres ---------- */
 const sheet = (t, h) => { $('#sheet').innerHTML = `<div><div class="row"><h2 class="grow">${t}</h2>${ib('x', 'close', 'Fermer')}</div>${h}</div>`; if (!$('#sheet').open) $('#sheet').showModal(); };
@@ -243,7 +330,7 @@ const sheets = {
       <button class="opt" data-a="mute">${I(c.muted ? 'bell' : 'bell-off')}<b>${c.muted ? 'Réactiver les notifications' : 'Mettre en sourdine'}</b></button>${g ? `<button class="opt miss" data-a="leave">${I('log-out')}<b>Quitter le groupe</b></button>` : ''}`);
   },
   act: id => { const m = S.msgs.get(S.chat)?.find(x => x.id === id); if (!m) return; const mine = m.reactions?.find(r => r.user_id === S.me.id)?.emoji;
-    sheet('Message', `<div class="emo">${['👍', '❤️', '😂', '😮', '😢', '🙏'].map(e => `<button data-a="react" data-v="${id}|${e}" aria-pressed="${e === mine}">${e}</button>`).join('')}</div><div><button class="opt" data-a="reply" data-v="${id}">${I('reply')}<b>Répondre</b></button><button class="opt" data-a="copymsg" data-v="${id}">${I('file')}<b>Copier le texte</b></button>${m.sender_id === S.me.id ? `<button class="opt miss" data-a="del" data-v="${id}">${I('x')}<b>Supprimer pour tout le monde</b></button>` : ''}</div>`); },
+    sheet('Message', `<div class="emo">${['👍', '❤️', '😂', '😮', '😢', '🙏'].map(e => `<button data-a="react" data-v="${id}|${e}" aria-pressed="${e === mine}">${e}</button>`).join('')}</div><div><button class="opt" data-a="reply" data-v="${id}">${I('reply')}<b>Répondre</b></button>${m.file_path ? `<button class="opt" data-a="download" data-v="${id}">${I('download')}<b>Télécharger</b></button>` : ''}${m.body ? `<button class="opt" data-a="copymsg" data-v="${id}">${I('type')}<b>Copier le texte</b></button>` : ''}${m.sender_id === S.me.id ? `<button class="opt miss" data-a="del" data-v="${id}">${I('x')}<b>Supprimer pour tout le monde</b></button>` : ''}</div>`); },
   edit: () => sheet('Modifier mon profil', profileForm('Enregistrer')),
   install: () => sheet('Installer Break', `<div class="row"><img src="/icons/icon.svg" alt="" width="72" height="72"><p class="grow">L’icône s’ajoute à votre écran d’accueil et Break s’ouvre en plein écran.</p></div>${installer ? '<button class="b" data-a="doinstall">Installer maintenant</button>' : ''}<p><b>Android et ordinateur.</b> Dans Chrome ou Edge, ouvrez le menu du navigateur et choisissez Installer.</p><p><b>iPhone.</b> Dans Safari, touchez Partager puis Sur l’écran d’accueil.</p>`),
 };
@@ -270,12 +357,28 @@ const A = {
     await run(same ? sb.from('reactions').delete().eq('message_id', id).eq('user_id', S.me.id) : m.reactions?.some(r => r.user_id === S.me.id) ? sb.from('reactions').update({ emoji: e }).eq('message_id', id).eq('user_id', S.me.id) : sb.from('reactions').insert({ message_id: id, user_id: S.me.id, emoji: e })); },
   reply(id) { S.reply = msgOf(id); $('#sheet').close(); replyBar(); $('#txt').focus(); }, unreply() { S.reply = null; replyBar(); },
   copymsg(id) { const t = msgOf(id).body; $('#sheet').close(); copy(t, 'Texte copié'); },
-  async del(id) { $('#sheet').close(); await run(sb.rpc('delete_message', { p_message: id })); },
-  resend(id) { deliver(msgOf(id)); }, copy: () => copy(`${location.origin}/?u=${S.me.handle}`, 'Lien d’invitation copié'),
+  async del(id) { $('#sheet').close(); const m = msgOf(id); if (m.file_path) await run(box.remove([m.file_path, m.file_path + '.jpg'])); await run(sb.rpc('delete_message', { p_message: id })); },
+  resend(id) { const m = msgOf(id); m.tus && !m.sent ? upload(m) : deliver(m); },
+  attach: () => sheet('Envoyer', `<div><button class="opt" data-a="photos">${I('image')}<span><b style="display:block">Photos et vidéos</b><span class="s mut">Photos allégées pour partir vite</span></span></button><button class="opt" data-a="files">${I('file')}<span><b style="display:block">Fichier</b><span class="s mut">Document, ou photo en qualité d’origine</span></span></button></div><p class="s mut">Jusqu’à ${size(MAX)} par fichier pour le moment.</p>`),
+  photos: () => pick('image/*,video/*', false), files: () => pick('', true),
+  unpick(i) { chosen.list.splice(i, 1); chosen.list.length ? preview() : $('#sheet').close(); },
+  pause(id) { const m = ups.get(id); if (!m) return; m.paused ? upload(m) : (m.paused = true, m.tus.abort()); bar(m); },
+  cancel(id) { const m = ups.get(id); if (!m) return; ups.delete(id); m.tus.abort(!!m.tus.url).catch(() => {}); box.remove([m.file_path + '.jpg']); S.msgs.set(m.conversation_id, S.msgs.get(m.conversation_id).filter(x => x !== m)); log(true); },
+  async view(id) {
+    const m = msgOf(id), v = /^video\//.test(m.file_type); $('#view').dataset.id = id;
+    await sign([m.file_path]); const u = urls.get(m.file_path)?.url; if (!u) return toast('Fichier indisponible, vérifiez votre réseau');
+    $('#view').innerHTML = `<div class="vb"><span class="grow cut">${esc(m.sender_id === S.me.id ? 'Vous' : people(S.chat).find(p => p.id === m.sender_id)?.name || 'Ancien membre')}</span>${ib('download', 'download', 'Télécharger', id)}${ib('x', 'unview', 'Fermer')}</div>${v ? `<video src="${esc(u)}" controls autoplay playsinline></video>` : `<img src="${esc(u)}" alt="${esc(m.body || 'Photo')}">`}`;
+    const x = $('#view video, #view img'); x.onerror = () => toast(v ? 'Cette vidéo ne se lit pas ici, téléchargez-la' : 'Photo indisponible');
+    if (!$('#view').open) $('#view').showModal();
+  },
+  unview: () => $('#view').close(),
+  async download(id) { const m = msgOf(id), a = document.createElement('a'); $('#sheet').close(); a.href = (await run(box.createSignedUrl(m.file_path, 300, { download: m.file_name }))).signedUrl; a.rel = 'noopener'; a.click(); },
+ copy: () => copy(`${location.origin}/?u=${S.me.handle}`, 'Lien d’invitation copié'),
   demo() { location.href = '/demo/'; }, async doinstall() { const i = installer; installer = null; $('#sheet').close(); if (i) await i.prompt(); },
   async logout() { await sb.auth.signOut({ scope: 'local' }); },
 };
 const F = {
+  sendfiles() { if (!chosen || S.chat !== chosen.chat) return $('#sheet').close(); const cap = $('#cap').value.trim(), re = S.reply?.id || null, l = chosen.list.map((x, i) => prepare(x, i ? null : cap || null, i ? null : re)); chosen = null; S.reply = null; replyBar(); $('#sheet').close(); l.forEach(upload); log(); },
   async phone() { phone = $('#tel').value.trim(); const p = phone.replace(/[^\d+]/g, '').replace(/^00/, '+'); if (!/^\+\d{8,15}$/.test(p)) return toast('Commencez par l’indicatif, par exemple +33'); await run(sb.auth.signInWithOtp({ phone: p })); A.step('code'); },
   async code() { const token = $('#otp').value; if (token.length < 6) return toast('Le code contient six chiffres'); await run(sb.auth.verifyOtp({ phone: phone.replace(/[^\d+]/g, '').replace(/^00/, '+'), token, type: 'sms' })); },
   async profile() {
