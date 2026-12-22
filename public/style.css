@@ -120,3 +120,12 @@ dialog{border:0;padding:0;color:var(--ink);background:var(--bg)}dialog::backdrop
 #pane{display:none}.open #pane{display:flex;position:fixed;inset:0;z-index:2}.back{display:grid}.bar{padding:8px 6px}.m{max-width:86%}.m .big{width:min(270px,66vw)}#review{top:36%}
 .bar .ib{width:40px}.bar .who{gap:9px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Application réelle */
+.brand img{width:48px;height:48px}#rail .logo img{width:48px;height:48px}.mini{width:32px;height:32px;border-radius:50%}
+.ini{display:grid;place-items:center;color:#fff;font-weight:700;font-size:18px;line-height:1}.mini.ini{font-size:13px}.xl{width:72px;height:72px;font-size:26px}.xxl{width:112px;height:112px;font-size:40px}
+a.b{text-decoration:none}#auth form{display:grid;gap:18px}#sheet form:not(.row){display:grid;gap:16px}.center{display:grid;justify-items:center;gap:10px;text-align:center}
+#comp textarea{border-radius:22px;flex:1;resize:none;max-height:140px;display:block}.tx{white-space:pre-wrap}.m a{color:inherit}.m .q{max-width:100%}
+.act{width:32px;height:28px;display:grid;place-items:center;margin:-4px -6px -4px 0;border-radius:14px;opacity:.7}.act:hover{opacity:1;background:var(--soft)}.act svg{width:17px;height:17px}
+.emo button{min-height:48px;border-radius:12px;display:grid;place-items:center}.emo button:hover,.emo [aria-pressed=true]{background:var(--soft)}
+#rows .empty h3{margin-top:4px}.only-m{display:none}@media(max-width:760px){.only-m{display:grid}.only-d{display:none}#rail .mini{width:22px;height:22px;font-size:11px}}

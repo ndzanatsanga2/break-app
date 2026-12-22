@@ -2,7 +2,7 @@
 
 Messagerie instantanée installable (PWA) : discussions, groupes, statuts, canaux, appels vidéo, gros fichiers.
 
-**État : démonstration.** L'interface est complète, mais comptes, messages, envois et appels sont simulés dans le navigateur. Rien n'est envoyé ni enregistré.
+**État : étape 2.** Comptes, discussions à deux, groupes et messages en temps réel fonctionnent avec Supabase. La connexion attend l'activation de Google (puis des SMS) dans le projet Supabase. Statuts, canaux, appels et fichiers sont visibles dans la démonstration, à l'adresse `/demo/`, où tout est simulé.
 
 ## Lancer en local
 
@@ -14,14 +14,15 @@ Puis ouvrir http://localhost:8000.
 
 ## Fichiers
 
-- `public/app.js` : écrans et interactions
-- `public/data.js` : données d'exemple (personnes fictives, images générées)
+- `public/app.js` : l'application
+- `public/config.js` : adresse et clé publique Supabase (jamais de clé secrète)
+- `public/demo/` : démonstration avec des personnes fictives et des images générées
 - `public/sw.js`, `public/manifest.webmanifest` : installation et mode hors ligne
 - `vercel.json` : déploiement statique du dossier `public`
 
 ## Base de données
 
-`supabase/migrations` contient les comptes, discussions, groupes et messages (étape 2, pas encore branchés à l'interface). Les règles d'accès se testent sur un PostgreSQL local :
+`supabase/migrations` contient les comptes, discussions, groupes et messages. Les règles d'accès se testent sur un PostgreSQL local :
 
 ```bash
 supabase/tests/run.sh
@@ -30,7 +31,7 @@ supabase/tests/run.sh
 ## Étapes
 
 1. Site en ligne et installable (fait)
-2. Comptes Google et téléphone, messages en temps réel, groupes (Supabase)
+2. Comptes, messages en temps réel, groupes (fait) ; connexion Google puis téléphone à activer
 3. Photos, vidéos et fichiers de plus de 1 Go, envoi en plusieurs parties avec reprise (Cloudflare R2)
 4. Statuts et canaux
 5. Appels vocaux et vidéo (LiveKit)

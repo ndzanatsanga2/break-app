@@ -1,238 +1,312 @@
 {
+/* ---------- Outils ---------- */
 const $ = s => document.querySelector(s);
-const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const I = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
-const ib = (n, a, l, v = '') => `<button class="ib" data-a="${a}" data-v="${v}" aria-label="${l}" title="${l}">${I(n)}</button>`;
-// Logo : une bulle de discussion qui porte le signe pause.
-const logo = () => `<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="17" fill="#5B2151"/><path fill="#FFB21A" d="M32 9C17.600 9 7 17 7 27.500c0 6.800 4.500 12.400 11.500 15.600.5 4.600-1.200 8.600-4.700 12 6.900-.6 12.700-3.600 16.700-9.100h1.500c14.400 0 25-8 25-18.500S46.400 9 32 9Z"/><g fill="#43133B"><rect x="23" y="18" width="6.500" height="19" rx="3.250"/><rect x="34.500" y="18" width="6.500" height="19" rx="3.250"/></g></svg>`;
+const ib = (n, a, l, v = '') => `<button type="button" class="ib" data-a="${a}" data-v="${esc(v)}" aria-label="${l}" title="${l}">${I(n)}</button>`;
+const logo = () => '<img src="/icons/icon.svg" alt="">';
 const G = `<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.500c3.500 0 6.700 1.200 9.200 3.600l6.900-6.900C35.900 2.400 30.500 0 24 0 14.600 0 6.500 5.400 2.600 13.200l8 6.200C12.400 13.700 17.700 9.500 24 9.500z"/><path fill="#4285F4" d="M47 24.600c0-1.600-.2-3.100-.4-4.600H24v9h12.900c-.6 3-2.200 5.500-4.800 7.200l7.700 6C44.400 38 47 31.800 47 24.600z"/><path fill="#FBBC05" d="M10.500 28.600a14.500 14.500 0 0 1 0-9.200l-8-6.200a24 24 0 0 0 0 21.600l8-6.200z"/><path fill="#34A853" d="M24 48c6.500 0 11.900-2.100 15.900-5.800l-7.700-6c-2.200 1.400-4.900 2.300-8.200 2.300-6.300 0-11.600-4.200-13.500-9.900l-8 6.200C6.500 42.600 14.600 48 24 48z"/></svg>`;
-const S = { step: 'hello', tab: 'chats', chat: null, chan: null, filter: 'all', q: '', picked: [], phone: '' };
-const now = () => new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-const size = n => n >= 1e9 ? (n / 1e9).toFixed(2).replace('.', ',') + ' Go' : n >= 1e6 ? (n / 1e6).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(n / 1e3)) + ' Ko';
-const cn = c => c.name || P[c.who][0], ci = c => c.img || P[c.who][1], chatOf = id => chats.find(c => c.id === id);
-let tt; const toast = t => { $('#toast').textContent = t; $('#toast').classList.add('on'); clearTimeout(tt); tt = setTimeout(() => $('#toast').classList.remove('on'), 2600); };
-const soon = t => toast(t + ' : prévu dans la version finale');
+let tt; const toast = t => { const o = $('#toast'); o.textContent = t; o.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => o.classList.remove('on'), 3200); };
+const HUES = ['#B3264C', '#5B2151', '#17695A', '#2B4C9B', '#A14600', '#6A4C93'];
+// Photo si elle existe, sinon initiales sur une couleur stable.
+function av(name, url, seed = name, cls = 'av') {
+  if (/^https:\/\//.test(url || '')) return `<img class="${cls}" src="${esc(url)}" alt="" referrerpolicy="no-referrer">`;
+  const w = String(name || '?').trim().split(/\s+/), t = ([...w[0]][0] || '?') + (w[1] ? [...w[1]][0] : '');
+  const h = [...String(seed)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+  return `<span class="${cls} ini" style="background:${HUES[h % HUES.length]}" aria-hidden="true">${esc(t.toUpperCase())}</span>`;
+}
+const hm = d => new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+function dayName(d) {
+  const x = new Date(d), n = new Date(), k = v => new Date(v.getFullYear(), v.getMonth(), v.getDate()), diff = Math.round((k(n) - k(x)) / 864e5);
+  if (diff <= 0) return 'Aujourd’hui'; if (diff === 1) return 'Hier';
+  const s = x.toLocaleDateString('fr-FR', diff < 7 ? { weekday: 'long' } : { day: 'numeric', month: 'long', year: x.getFullYear() === n.getFullYear() ? undefined : 'numeric' });
+  return s[0].toUpperCase() + s.slice(1);
+}
+// Traduit les erreurs du serveur en phrases utiles.
+function explain(e) {
+  const c = e?.code || '', m = e?.message || '';
+  if (c === '23505') return 'Cet identifiant est déjà pris';
+  if (c === 'P0002' || c === '22023') return m;
+  if (/provider is not enabled|unsupported phone provider|phone_provider_disabled/i.test(m + c)) return 'Ce mode de connexion n’est pas encore activé';
+  if (/otp_expired|invalid.*otp|token has expired/i.test(m + c)) return 'Code incorrect ou expiré, demandez-en un nouveau';
+  if (/rate limit|over_.*limit|429/i.test(m + c + e?.status)) return 'Trop d’essais, patientez une minute';
+  if (/fetch|network/i.test(m) || !navigator.onLine) return 'Pas de connexion, vérifiez votre réseau';
+  return 'L’action n’a pas abouti, réessayez';
+}
+const run = async p => { const { data, error } = await p; if (error) throw error; return data; };
+
+const sb = supabase.createClient(CONFIG.url, CONFIG.key, { auth: { flowType: 'pkce' } });
+const fresh = () => ({ me: null, tab: 'chats', chat: null, filter: 'all', q: '', convs: [], mem: new Map(), msgs: new Map(), more: new Map(), reply: null, typing: new Map(), online: new Set() });
+let S = fresh(), step = 'hello', phone = '', providers = null, installer = null, live = null, room = null;
 
 /* ---------- Connexion ---------- */
 function auth() {
-  const brand = `<div class="brand">${logo()}<span>${APP}</span></div>`, back = v => `<button class="row mut" data-a="step" data-v="${v}">${I('arrow-left')} Retour</button>`;
-  const V = {
-    hello: `${brand}<h1>Faites une pause avec ceux que vous aimez</h1><p class="mut">Messages, appels vidéo, groupes et vidéos en qualité d’origine, sur mobile et sur ordinateur.</p>
-      <button class="b" data-a="step" data-v="phone">${I('phone')} Continuer avec mon numéro</button><div class="or">ou</div>
-      <button class="b alt" data-a="google">${G} Continuer avec Google</button><p class="mut s">Nouveau ici ? Votre compte est créé automatiquement à la première connexion.</p>`,
-    phone: `${back('hello')}<h1>Votre numéro</h1><p class="mut">Nous vous envoyons un code par SMS pour vérifier que c’est bien vous.</p>
-      <form data-f="phone" style="display:grid;gap:18px"><div class="tel"><label>Pays<select id="cc">${['+33 FR', '+237 CM', '+225 CI', '+221 SN', '+243 CD', '+242 CG', '+241 GA', '+32 BE', '+41 CH', '+1 CA'].map(x => `<option>${x}</option>`).join('')}</select></label><label>Numéro<input id="tel" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="6 55 50 01 42" value="${esc(S.phone)}"></label></div><button class="b">Recevoir le code</button></form>`,
-    code: `${back('phone')}<h1>Entrez le code</h1><p class="mut">Envoyé au ${esc(me.phone)}. Démonstration : aucun SMS n’est envoyé, tapez six chiffres au choix.</p>
-      <form data-f="code" style="display:grid;gap:18px"><label>Code à six chiffres<input id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="······"></label><button class="b">Vérifier</button></form><button class="s mut" data-a="toast" data-v="Nouveau code envoyé">Je n’ai rien reçu, renvoyer le code</button>`,
-    profile: `${brand}<h1>À quoi vous reconnaît-on ?</h1><p class="mut">Votre nom et votre photo sont visibles par vos contacts.</p>
-      <form data-f="profile" style="display:grid;gap:18px"><button type="button" class="photo" data-a="photo" aria-label="Changer la photo"><img src="${me.img}" alt=""><span>${I('camera')}</span></button><label>Nom affiché<input id="nom" autocomplete="name" maxlength="40" value="${esc(me.name)}"></label><button class="b">Commencer à discuter</button></form>` };
-  $('#auth').innerHTML = `<div class="art" role="img" aria-label="Des amis discutent sous un grand arbre en forme de bulle"></div><div class="form">${V[S.step]}</div>`;
+  $('#auth').hidden = false; $('#app').hidden = true;
+  const brand = `<div class="brand">${logo()}<span>Break</span></div>`, back = v => `<button class="row mut" data-a="step" data-v="${v}">${I('arrow-left')} Retour</button>`;
+  const p = providers, V = {
+    hello: () => `${brand}<h1>Faites une pause avec ceux que vous aimez</h1><p class="mut">Discutez à deux ou en groupe, sur mobile et sur ordinateur.</p>
+      ${!p ? '<p class="mut" role="status">Connexion au serveur…</p>' : `${p.google ? `<button class="b" data-a="google">${G} Continuer avec Google</button>` : ''}${p.phone ? `${p.google ? '<div class="or">ou</div>' : ''}<button class="b ${p.google ? 'alt' : ''}" data-a="step" data-v="phone">${I('phone')} Continuer avec mon numéro</button>` : ''}
+      ${p.error ? '<p>Le serveur ne répond pas. Vérifiez votre réseau.</p><button class="b" data-a="retry">Réessayer</button>' : !p.google && !p.phone ? '<p>L’inscription ouvre très bientôt. En attendant, vous pouvez parcourir l’application avec des exemples.</p>' : '<p class="mut s">Nouveau ici ? Votre compte est créé à la première connexion.</p>'}`}
+      <a class="b ${p && !p.google && !p.phone && !p.error ? '' : 'alt'}" href="/demo/">Voir la démonstration</a>`,
+    phone: () => `${back('hello')}<h1>Votre numéro</h1><p class="mut">Vous recevrez un code par SMS pour vérifier que c’est bien vous.</p>
+      <form data-f="phone"><label>Numéro avec l’indicatif du pays<input id="tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="+33 6 12 34 56 78" value="${esc(phone)}"></label><button class="b">Recevoir le code</button></form>`,
+    code: () => `${back('phone')}<h1>Entrez le code</h1><p class="mut">Envoyé au ${esc(phone)}.</p><form data-f="code"><label>Code à six chiffres<input id="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="······"></label><button class="b">Vérifier</button></form>`,
+    profile: () => `${brand}<h1>À quoi vous reconnaît-on ?</h1><p class="mut">Vos contacts voient votre nom. Votre identifiant leur sert à vous trouver.</p>${profileForm('Commencer à discuter', true)}`,
+  };
+  $('#auth').innerHTML = `<div class="art" role="img" aria-label="Des amis discutent sous un grand arbre en forme de bulle"></div><div class="form">${V[step]()}</div>`;
 }
-function enter() { $('#auth').hidden = true; $('#app').hidden = false; if (innerWidth > 760 && !S.chat && S.tab === 'chats') S.chat = 'awa'; draw(); }
+const profileForm = (label, first) => `<form data-f="profile"><label>Nom affiché<input id="nom" autocomplete="name" maxlength="40" value="${esc(first && S.me.name === 'Nouveau membre' ? '' : S.me.name)}"></label>
+  <label>Identifiant<input id="han" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="24" placeholder="awa_kone" value="${esc(first ? '' : S.me.handle)}"><span class="s mut" style="font-weight:400">3 à 24 caractères : lettres sans accent, chiffres et _</span></label><button class="b">${label}</button></form>`;
+async function loadProviders() {
+  try { const r = await fetch(CONFIG.url + '/auth/v1/settings', { headers: { apikey: CONFIG.key } }); if (!r.ok) throw 0; const x = (await r.json()).external; providers = { google: x.google, phone: x.phone }; }
+  catch { providers = { error: true }; }
+  if (!S.me && step === 'hello') auth();
+}
+const autoHandle = h => /^u[0-9a-f]{16}$/.test(h);
+let opening = null; // la bibliothèque annonce parfois deux fois la même session
+async function signedIn(uid) {
+  if (S.me?.id === uid || opening === uid) return;
+  opening = uid; let me;
+  try { me = await run(sb.from('profiles').select('*').eq('id', uid).single()); }
+  catch (e) { toast(explain(e)); if (e?.code === 'PGRST116') sb.auth.signOut(); else { providers = { error: true }; step = 'hello'; auth(); } return; }
+  finally { if (opening === uid) opening = null; else me = null; }
+  if (!me) return;
+  S = fresh(); S.me = me;
+  if (autoHandle(S.me.handle)) { step = 'profile'; return auth(); }
+  enter();
+}
+async function enter() {
+  $('#auth').hidden = true; $('#app').hidden = false; draw();
+  await refresh(); listen(); invite();
+}
+function signedOut() { opening = null; stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
+// Lien d'invitation : https://…/?u=identifiant, gardé pendant la connexion.
+const store = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
+function invite() { const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
 
-/* ---------- Colonnes ---------- */
+/* ---------- Données ---------- */
+async function all(make) { const out = []; for (let i = 0; ; i += 1000) { const r = await run(make().range(i, i + 999)); out.push(...r); if (r.length < 1000) return out; } }
+let rt; const soonRefresh = () => { clearTimeout(rt); rt = setTimeout(refresh, 250); };
+async function refresh() {
+  const who = S.me?.id; if (!who) return;
+  try {
+    const [convs, mem] = await Promise.all([run(sb.rpc('my_conversations')), all(() => sb.from('members').select('conversation_id,user_id,role,last_read_at,profiles(name,handle,avatar_url)').order('conversation_id').order('user_id'))]);
+    if (S.me?.id !== who) return;
+    S.convs = convs; S.mem = new Map(); mem.forEach(m => { if (!S.mem.has(m.conversation_id)) S.mem.set(m.conversation_id, []); S.mem.get(m.conversation_id).push({ ...m.profiles, id: m.user_id, role: m.role, read: m.last_read_at }); });
+    S.ready = true;
+    if (S.chat && !conv(S.chat)) { S.chat = null; stopRoom(); toast('Vous ne faites plus partie de cette discussion'); draw(); }
+    else { rail(); if (S.tab === 'chats') rows(); head(); log(true); }
+  } catch (e) { if (!S.ready) { S.failed = true; if ($('#rows')) rows(); } }
+}
+const conv = id => S.convs.find(c => c.id === id), people = id => S.mem.get(id) || [], other = id => people(id).find(p => p.id !== S.me.id);
+const title = c => c.kind === 'group' ? c.name : other(c.id)?.name || 'Compte supprimé';
+const pic = (c, cls) => c.kind === 'group' ? av(c.name, c.avatar_url, c.id, cls) : av(title(c), other(c.id)?.avatar_url, other(c.id)?.id || c.id, cls);
+const contacts = () => { const m = new Map(); S.mem.forEach(l => l.forEach(p => p.id !== S.me.id && m.set(p.id, p))); return [...m.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr')); };
+const MSG = 'id,conversation_id,sender_id,body,reply_to,created_at,deleted_at,reactions(user_id,emoji)';
+function merge(cid, list) {
+  const m = new Map((S.msgs.get(cid) || []).map(x => [x.id, x])); list.forEach(x => m.set(x.id, x));
+  S.msgs.set(cid, [...m.values()].sort((a, b) => new Date(a.created_at) - new Date(b.created_at)));
+}
+async function load(cid, older) {
+  const have = S.msgs.get(cid) || [];
+  let q = sb.from('messages').select(MSG).eq('conversation_id', cid).order('created_at', { ascending: false }).limit(50);
+  if (older && have.length) q = q.lt('created_at', have[0].created_at);
+  const l = await run(q), known = new Set([...have, ...l].map(m => m.id));
+  if (older || !S.more.has(cid)) S.more.set(cid, l.length === 50);
+  // Une longue coupure a pu laisser un trou : on repart alors des derniers messages.
+  if (!older && have.length && l.length === 50 && !l.some(m => have.some(h => h.id === m.id))) { S.msgs.set(cid, have.filter(m => m.pending || m.failed)); S.more.set(cid, true); }
+  merge(cid, l);
+  const miss = [...new Set(l.map(m => m.reply_to).filter(r => r && !known.has(r)))];
+  if (miss.length) (await run(sb.from('messages').select('id,sender_id,body').in('id', miss))).forEach(m => quotes.set(m.id, m));
+}
+const quotes = new Map();
+async function readNow() {
+  const c = conv(S.chat); if (!c || S.tab !== 'chats' || document.hidden) return;
+  if (c.unread > 0) { c.unread = 0; rail(); rows(); try { await run(sb.rpc('mark_read', { p_conversation: c.id })); } catch { soonRefresh(); } }
+}
+
+/* ---------- Temps réel ---------- */
+async function listen() {
+  if (live) sb.removeChannel(live);
+  await sb.realtime.setAuth();
+  live = sb.channel('user:' + S.me.id, { config: { private: true } })
+    .on('broadcast', { event: 'message' }, ({ payload }) => onMessage(payload))
+    .on('broadcast', { event: 'members' }, soonRefresh)
+    .subscribe(s => { if (s === 'SUBSCRIBED') catchUp(); });
+}
+async function onMessage({ conversation_id: c, message_id: id }) {
+  if (S.msgs.has(c)) try { const l = await run(sb.from('messages').select(MSG).eq('id', id)); merge(c, l); const w = l[0]?.sender_id; if (S.chat === c && S.typing.has(w)) { clearTimeout(S.typing.get(w)); S.typing.delete(w); head(); } if (S.chat === c) log(); } catch {}
+  await refresh(); if (S.chat === c) readNow();
+}
+// Rattrape ce qui a été manqué (veille du téléphone, coupure).
+async function catchUp() { if (!S.me) return; await refresh(); if (S.chat) try { await load(S.chat); log(); readNow(); } catch {} }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.me && !$('#app').hidden) catchUp(); });
+addEventListener('online', () => S.me && !$('#app').hidden && catchUp());
+function stopRoom() { if (room) sb.removeChannel(room); room = null; S.typing.clear(); S.online.clear(); }
+function openRoom(id) {
+  stopRoom(); const r = room = sb.channel('conv:' + id, { config: { private: true, presence: { key: S.me.id } } });
+  r.on('broadcast', { event: 'typing' }, ({ payload }) => { const p = people(id).find(x => x.id === payload?.id); if (!p || p.id === S.me.id || room !== r) return; clearTimeout(S.typing.get(p.id)); S.typing.set(p.id, setTimeout(() => { S.typing.delete(p.id); head(); }, 3500)); head(); })
+    .on('presence', { event: 'sync' }, () => { if (room !== r) return; S.online = new Set(Object.keys(r.presenceState())); head(); })
+    .subscribe(s => { if (s === 'SUBSCRIBED') r.track({ at: Date.now() }); });
+}
+let lastTyped = 0; const typed = () => { if (room && Date.now() - lastTyped > 2000) { lastTyped = Date.now(); room.send({ type: 'broadcast', event: 'typing', payload: { id: S.me.id } }); } };
+
+/* ---------- Écrans ---------- */
 const TABS = [['chats', 'message-circle', 'Discussions'], ['status', 'circle-dashed', 'Statuts'], ['channels', 'radio', 'Canaux'], ['calls', 'phone', 'Appels']];
+const LATER = { status: ['groupe', 'Statuts', 'Partagez un moment qui disparaît après 24 heures.'], channels: ['canal', 'Canaux', 'Diffusez vos publications à tous vos abonnés.'], calls: ['appel', 'Appels', 'Appelez une personne ou un groupe, en audio ou en vidéo.'] };
 function draw() { rail(); list(); pane(); }
 function rail() {
-  const u = chats.filter(c => c.unread).length;
+  const u = S.convs.filter(c => c.unread > 0 && !c.muted).length; document.title = u ? `(${u}) Break` : 'Break';
   $('#rail').innerHTML = `<div class="logo">${logo()}</div>` + TABS.map(([k, i, l]) => `<button data-a="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${I(i)}<span>${l}</span>${k === 'chats' && u ? `<span class="n" aria-label="${u} non lues">${u}</span>` : ''}</button>`).join('') +
-    `<button class="me" data-a="tab" data-v="settings" ${S.tab === 'settings' ? 'aria-current="page"' : ''}><img src="${me.img}" alt=""><span>Profil</span></button>`;
-}
-const tick = s => s ? `<span class="${s === 3 ? 'read' : ''}" role="img" aria-label="${['', 'Envoyé', 'Reçu', 'Lu'][s]}">${I(s === 1 ? 'check' : 'check-check')}</span>` : '';
-function preview(c) {
-  const m = c.m[c.m.length - 1]; if (!m || m.day) return '<span class="cut">Groupe créé, dites bonjour</span>';
-  const pre = c.group && m.f ? P[m.f][0].split(' ')[0] + ' : ' : '';
-  const t = { text: m.t, img: 'Photo', video: 'Vidéo', voice: 'Message vocal ' + m.d, file: m.name, up: 'Envoi de ' + m.name }[m.k];
-  return `${m.f ? '' : tick(m.s)}${{ img: I('image'), voice: I('mic'), video: I('video'), file: I('file') }[m.k] || ''}<span class="cut">${esc(pre + t)}</span>`;
-}
-function storyRow() {
-  return `<div class="st"><button data-a="${myStory.length ? 'mystory' : 'newstory'}"><span class="ring ${myStory.length ? '' : 'seen'}"><img src="${me.img}" alt="">${myStory.length ? '' : `<i>${I('plus')}</i>`}</span>Mon statut</button>` +
-    stories.map((s, i) => `<button data-a="story" data-v="${i}"><span class="ring ${s.seen ? 'seen' : ''}"><img src="${P[s.who][1]}" alt=""></span><span class="cut" style="display:block">${P[s.who][0].split(' ')[0]}</span></button>`).join('') + '</div>';
-}
-function rows() {
-  const f = chats.filter(c => (S.filter === 'all' || (S.filter === 'new' ? c.unread : c.group)) && cn(c).toLowerCase().includes(S.q.toLowerCase()));
-  return f.map(c => { const m = c.m[c.m.length - 1], d = [...c.m].reverse().find(x => x.day);
-    return `<button class="it" data-a="chat" data-v="${c.id}" ${S.chat === c.id ? 'aria-current="true"' : ''}><span class="pic ${c.on ? 'on' : ''}"><img class="av" src="${ci(c)}" alt=""></span><span class="grow"><span class="top"><b class="cut">${esc(cn(c))}</b><time>${d && d.day !== 'Aujourd’hui' ? d.day : m.h || ''}</time></span><span class="sub">${preview(c)}${c.unread ? `<span class="n">${c.unread}</span>` : ''}</span></span></button>`; }).join('') || `<div class="empty"><p class="mut">Aucune discussion ne correspond. Essayez un autre nom ou filtre.</p></div>`;
+    `<button class="me" data-a="tab" data-v="settings" ${S.tab === 'settings' ? 'aria-current="page"' : ''}>${av(S.me.name, S.me.avatar_url, S.me.id, 'mini')}<span>Profil</span></button>`;
 }
 function list() {
-  const h = (t, b) => `<div class="head"><h2>${t}</h2>${b}</div>`;
-  const V = {
-    chats: () => h('Discussions', ib('camera', 'soon', 'Appareil photo', 'Appareil photo') + ib('plus', 'new', 'Nouvelle discussion')) +
-      `<div class="find">${I('search')}<input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher" value="${esc(S.q)}"></div><div class="body">${storyRow()}<div class="chips">${[['all', 'Toutes'], ['new', 'Non lues'], ['grp', 'Groupes']].map(([k, l]) => `<button data-a="filter" data-v="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join('')}</div><div id="rows">${rows()}</div></div>`,
-    status: () => h('Statuts', ib('type', 'newstory', 'Statut texte') + ib('camera', 'storyfile', 'Photo ou vidéo')) + `<div class="body">
-      <button class="it" data-a="${myStory.length ? 'mystory' : 'newstory'}"><span class="ring ${myStory.length ? '' : 'seen'}" style="margin:0"><img src="${me.img}" alt="">${myStory.length ? '' : `<i>${I('plus')}</i>`}</span><span><b>Mon statut</b><span class="sub">${myStory.length ? 'Visible pendant 24 heures' : 'Partagez un moment, il disparaît après 24 h'}</span></span></button>
-      ${[['Récents', 0], ['Déjà vus', 1]].map(([t, z]) => { const l = stories.map((s, i) => [s, i]).filter(([s]) => !!s.seen == z); return l.length ? `<h3 class="sec">${t}</h3>` + l.map(([s, i]) => `<button class="it" data-a="story" data-v="${i}"><span class="ring ${s.seen ? 'seen' : ''}" style="margin:0"><img src="${P[s.who][1]}" alt=""></span><span><b>${P[s.who][0]}</b><span class="sub">${s.h}</span></span></button>`).join('') : ''; }).join('')}</div>`,
-    channels: () => h('Canaux', ib('plus', 'newchan', 'Créer un canal')) + `<div class="body">${[['Suivis', 1], ['À découvrir', 0]].map(([t, z]) => { const l = channels.filter(c => !!c.on == z); return l.length ? `<h3 class="sec">${t}</h3>` + l.map(c => `<div class="it" ${S.chan === c.id ? 'aria-current="true"' : ''}><button class="row grow" data-a="chan" data-v="${c.id}"><img class="av" src="${c.img}" alt=""><span class="grow"><b class="cut" style="display:block">${esc(c.name)}</b><span class="sub"><span class="cut">${c.sub.toLocaleString('fr-FR')} abonnés</span></span></span></button>${c.on ? '' : `<button class="follow" data-a="follow" data-v="${c.id}">Suivre</button>`}</div>`).join('') : ''; }).join('')}</div>`,
-    calls: () => h('Appels', ib('plus', 'newcall', 'Nouvel appel')) + `<div class="body">${calls.map(c => { const g = c.g && chatOf(c.g); return `<div class="it"><img class="av" src="${g ? g.img : P[c.who][1]}" alt=""><span class="grow"><b class="cut ${c.dir === 'miss' ? 'miss' : ''}" style="display:block">${g ? g.name : P[c.who][0]}</b><span class="sub">${I({ in: 'phone-incoming', out: 'phone-outgoing', miss: 'phone-missed' }[c.dir])}<span class="cut">${c.h}${c.d ? ', ' + c.d : ', manqué'}</span></span></span>${ib(c.v ? 'video' : 'phone', c.v ? 'video' : 'audio', c.v ? 'Rappeler en vidéo' : 'Rappeler', c.g || c.who)}</div>`; }).join('')}</div>`,
-    settings: () => h('Profil', '') + `<div class="body"><div class="it"><img class="av" style="width:72px;height:72px" src="${me.img}" alt=""><span><b style="font-size:20px">${esc(me.name)}</b><span class="sub">${esc(me.phone)}</span></span></div>
-      ${[['lock', 'Confidentialité', 'Photo, dernière connexion, statuts'], ['bell', 'Notifications', 'Sons, groupes et appels'], ['image', 'Stockage et médias', 'Qualité d’origine activée'], ['palette', 'Apparence', 'Suit le thème de l’appareil']].map(([i, t, d]) => `<button class="it" data-a="soon" data-v="${t}"><span class="ib" style="background:var(--soft)">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub">${d}</span></span></button>`).join('')}
-      <button class="it" data-a="install"><span class="ib" style="background:var(--mango);color:var(--au)">${I('monitor-smartphone')}</span><span class="grow"><b>Installer l’application</b><span class="sub">Sur téléphone, tablette et ordinateur</span></span></button>
-      <button class="it miss" data-a="logout"><span class="ib">${I('log-out')}</span><b>Se déconnecter</b></button></div>` };
-  $('#list').innerHTML = V[S.tab]();
+  const h = (t, b = '') => `<div class="head"><h2>${t}</h2>${b}</div>`;
+  if (S.tab === 'chats') { $('#list').innerHTML = h('Discussions', ib('plus', 'new', 'Nouvelle discussion')) + `<div class="find">${I('search')}<input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher" value="${esc(S.q)}"></div><div class="chips">${[['all', 'Toutes'], ['new', 'Non lues'], ['grp', 'Groupes']].map(([k, l]) => `<button data-a="filter" data-v="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join('')}</div><div class="body" id="rows"></div>`; return rows(); }
+  if (S.tab === 'settings') return void ($('#list').innerHTML = h('Profil') + `<div class="body"><div class="it">${av(S.me.name, S.me.avatar_url, S.me.id, 'av xl')}<span><b style="font-size:20px">${esc(S.me.name)}</b><span class="sub">@${esc(S.me.handle)}</span></span></div>
+    ${[['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], ['settings', 'edit', 'Modifier mon profil', 'Nom et identifiant'], ['monitor-smartphone', 'install', 'Installer Break', 'Sur téléphone, tablette et ordinateur'], ['eye', 'demo', 'Voir la démonstration', 'Statuts, canaux et appels à venir']].map(([i, a, t, d]) => `<button class="it" data-a="${a}"><span class="ib" style="background:var(--soft)">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub">${d}</span></span></button>`).join('')}
+    <button class="it miss" data-a="logout"><span class="ib">${I('log-out')}</span><b>Se déconnecter</b></button></div>`);
+  $('#list').innerHTML = h(LATER[S.tab][1]) + `<div class="body"><div class="empty only-m"><img src="/img/i-${LATER[S.tab][0]}.jpg" alt=""><h3>Bientôt disponible</h3><p class="mut">${LATER[S.tab][2]}</p><a class="b sm" href="/demo/">Voir la démonstration</a></div><p class="mut only-d" style="padding:0 20px">Bientôt disponible.</p></div>`;
 }
-const BARS = [40, 70, 55, 90, 35, 60, 100, 75, 45, 80, 30, 65, 95, 50, 70, 40, 85, 60, 35, 75, 50, 90, 45, 60, 30, 55];
-function msg(m, i, c) {
-  if (m.day) return `<div class="day">${m.day}</div>`;
-  const prev = c.m[i - 1], first = !prev || prev.day || prev.f !== m.f, foot = `<div class="h">${m.h}${m.f ? '' : tick(m.s)}</div>`;
-  const cls = `m ${m.f ? '' : 'me'} ${first ? 'first' : ''} ${m.r ? 'r' : ''}`, name = c.group && m.f && first ? `<div class="name">${P[m.f][0]}</div>` : '', re = m.r ? `<span class="re">${m.r}</span>` : '';
-  if (m.k === 'img') return `<div class="${cls} pic2">${name ? `<div class="cap">${name}</div>` : ''}<button data-a="zoom" data-v="${m.src}" aria-label="Agrandir la photo"><img class="big" src="${m.src}" alt="${esc(m.t || 'Photo')}"></button>${m.t ? `<div class="cap">${esc(m.t)}</div>` : ''}${foot}${re}</div>`;
-  if (m.k === 'video') return `<div class="${cls} pic2"><video class="big" src="${m.src}" controls playsinline></video>${foot}</div>`;
-  if (m.k === 'voice') return `<div class="${cls}">${name}<div class="row"><button class="play" data-a="voice" aria-label="Écouter">${I('play')}</button><div class="wave">${BARS.map((b, j) => `<i class="${j < 0 ? 'on' : ''}" style="height:${b}%"></i>`).join('')}</div><span class="s">${m.d}</span></div>${foot}</div>`;
-  if (m.k === 'file') return `<div class="${cls}">${name}<div class="row"><span class="play">${I('file')}</span><span class="grow"><b class="s" style="display:block">${esc(m.name)}</b><span class="s mut">${size(m.size)}</span></span></div>${foot}</div>`;
-  if (m.k === 'up') return `<div class="${cls}"><div class="up" id="up${i}">${upload(m, i)}</div>${foot}</div>`;
-  return `<div class="${cls}">${name}${m.q ? `<div class="q">${esc(m.q)}</div>` : ''}${esc(m.t)}${foot}${re}</div>`;
+const deleted = 'Message supprimé';
+function rows() {
+  const o = $('#rows'); if (!o) return;
+  if (!S.ready) return void (o.innerHTML = S.failed ? '<div class="empty"><p>Impossible de charger vos discussions.</p><button class="b sm" data-a="reload">Réessayer</button></div>' : '<div class="empty"><p class="mut" role="status">Chargement…</p></div>');
+  if (!S.convs.length) return void (o.innerHTML = '<div class="empty"><img src="/img/i-groupe.jpg" alt=""><h3>Invitez une première personne</h3><p class="mut">Envoyez-lui votre lien, ou cherchez son identifiant.</p><button class="b sm" data-a="copy">Copier mon lien</button><button class="b sm alt" data-a="new">Chercher quelqu’un</button></div>');
+  const q = S.q.trim().toLowerCase();
+  o.innerHTML = S.convs.filter(c => (S.filter === 'all' || (S.filter === 'new' ? c.unread > 0 : c.kind === 'group')) && title(c).toLowerCase().includes(q)).map(c => {
+    const p = c.last_sender === S.me.id ? 'Vous : ' : c.kind === 'group' && c.last_sender ? (people(c.id).find(x => x.id === c.last_sender)?.name.split(' ')[0] || 'Ancien membre') + ' : ' : '';
+    const d = dayName(c.last_message_at), t = c.last_deleted ? deleted : c.last_body ? p + c.last_body : c.kind === 'group' ? 'Groupe créé, dites bonjour' : 'Dites bonjour';
+    return `<button class="it" data-a="chat" data-v="${c.id}" ${S.chat === c.id ? 'aria-current="true"' : ''}>${pic(c)}<span class="grow"><span class="top"><b class="cut">${esc(title(c))}</b><time>${d === 'Aujourd’hui' ? hm(c.last_message_at) : d}</time></span><span class="sub"><span class="cut">${esc(t)}</span>${c.muted ? I('bell-off') : ''}${c.unread > 0 ? `<span class="n">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</span></span></button>`;
+  }).join('') || '<div class="empty"><p class="mut">Aucune discussion ne correspond.</p></div>';
 }
-const upload = (m, i) => `<div class="row"><button class="play" data-a="pause" data-v="${i}" aria-label="${m.paused ? 'Reprendre' : 'Mettre en pause'}">${I(m.paused ? 'play' : 'pause')}</button><span class="grow"><b class="s" style="display:block">${esc(m.name)}</b></span></div><div class="track"><i style="width:${m.p}%"></i></div><div class="row s"><span class="grow">${size(m.size * m.p / 100)} sur ${size(m.size)}</span><b>${m.paused ? 'En pause' : Math.floor(m.p) + ' %'}</b></div>`;
 function pane() {
-  $('#app').classList.toggle('open', !!(S.tab === 'chats' ? S.chat : S.tab === 'channels' && S.chan));
-  const back = ib('arrow-left', 'back', 'Retour').replace('"ib"', '"ib back"'), E = (i, t, d, b = '') => `<div class="empty"><img src="img/i-${i}.jpg" alt=""><h2>${t}</h2><p class="mut">${d}</p>${b}</div>`;
-  let h;
-  if (S.tab === 'chats' && S.chat) {
-    const c = chatOf(S.chat);
-    h = `<header class="bar">${back}<button class="who" data-a="info"><img class="av" src="${ci(c)}" alt=""><span><b class="cut" style="display:block">${esc(cn(c))}</b><span class="s mut cut" style="display:block">${c.group ? c.mem.map(x => P[x][0].split(' ')[0]).join(', ') + ' et vous' : c.on ? 'En ligne' : c.seen || ''}</span></span></button>${ib('video', 'video', 'Appel vidéo', c.id)}${ib('phone', 'audio', 'Appel vocal', c.id)}${ib('ellipsis-vertical', 'info', 'Infos')}</header><div id="log" tabindex="0" aria-label="Messages"></div><form id="comp" data-f="send"></form>`;
-  } else if (S.tab === 'channels' && S.chan) {
-    const c = channels.find(x => x.id === S.chan);
-    h = `<header class="bar">${back}<div class="who"><img class="av" src="${c.img}" alt=""><span><b class="cut" style="display:block">${esc(c.name)}</b><span class="s mut">${c.sub.toLocaleString('fr-FR')} abonnés</span></span></div>${c.mine ? '' : `<button class="follow ${c.on ? 'on' : ''}" data-a="follow" data-v="${c.id}">${c.on ? 'Suivi' : 'Suivre'}</button>`}</header><div class="feed"><img class="cover" src="${c.img}" alt=""><div class="in"><p style="padding-top:18px">${esc(c.d)}</p>${c.mine ? `<form data-f="post" class="row"><input id="post" placeholder="Écrire à vos abonnés" aria-label="Publication"><button class="b sm">Publier</button></form>` : ''}${c.posts.map((p, i) => `<article class="post">${p.img ? `<img src="${p.img}" alt="">` : ''}<div><p>${esc(p.t)}</p><p class="s mut">${p.h}</p><button class="like" data-a="like" data-v="${i}" aria-pressed="${!!p.on}">${I('heart')}${p.r.toLocaleString('fr-FR')}</button></div></article>`).join('')}</div></div>`;
-  } else h = { chats: () => E('groupe', 'Choisissez une discussion', 'Ou créez un groupe pour réunir tout le monde.', '<button class="b sm" data-a="newgroup">Créer un groupe</button>'), status: () => E('groupe', 'Un moment, pendant 24 heures', 'Partagez une photo, une vidéo ou quelques mots avec vos contacts.', '<button class="b sm" data-a="newstory">Ajouter un statut</button>'), channels: () => E('canal', 'Faites passer le message', 'Un canal diffuse vos publications à un nombre illimité d’abonnés.', '<button class="b sm" data-a="newchan">Créer un canal</button>'), calls: () => E('appel', 'Se voir, même de loin', 'Appelez une personne ou tout un groupe, en audio ou en vidéo.', '<button class="b sm" data-a="newcall">Démarrer un appel</button>'), settings: () => E('fichier', 'Vos vidéos, sans compression', 'Envoyez des fichiers de plus de 1 Go. Si le réseau coupe, l’envoi reprend là où il s’est arrêté.', '<button class="b sm" data-a="chat" data-v="awa">Voir un envoi en cours</button>') }[S.tab]();
-  $('#pane').innerHTML = h; if ($('#log')) { log(); comp(); }
+  const c = S.tab === 'chats' && conv(S.chat); $('#app').classList.toggle('open', !!c);
+  if (!c) {
+    const [i, t, d] = LATER[S.tab] ? [LATER[S.tab][0], 'Bientôt disponible', LATER[S.tab][2]] : S.tab === 'settings' ? ['appel', 'Break, partout avec vous', 'Installez l’application pour la retrouver sur votre écran d’accueil.'] : ['groupe', 'Choisissez une discussion', 'Ou réunissez tout le monde dans un groupe.'];
+    return void ($('#pane').innerHTML = `<div class="empty"><img src="/img/i-${i}.jpg" alt=""><h2>${t}</h2><p class="mut">${d}</p>${LATER[S.tab] ? '<a class="b sm" href="/demo/">Voir la démonstration</a>' : S.tab === 'settings' ? '<button class="b sm" data-a="install">Installer</button>' : '<button class="b sm" data-a="newgroup">Créer un groupe</button>'}</div>`);
+  }
+  $('#pane').innerHTML = `<header class="bar">${ib('arrow-left', 'back', 'Retour').replace('"ib"', '"ib back"')}<button class="who" data-a="info" id="hd"></button>${ib('ellipsis-vertical', 'info', 'Infos')}</header><div id="log" tabindex="0" aria-label="Messages"></div><div id="rep"></div><form id="comp" data-f="send"><textarea id="txt" rows="1" maxlength="8000" placeholder="Votre message" aria-label="Votre message"></textarea><button class="ib go" aria-label="Envoyer">${I('send')}</button></form>`;
+  head(); log();
 }
-let typing = null, recT = 0;
-function log() { const c = chatOf(S.chat), l = $('#log'); if (!l || !c) return; l.innerHTML = c.m.map((m, i) => msg(m, i, c)).join('') + (typing === c.id ? '<div class="m typing" aria-label="En train d’écrire"><i></i><i></i><i></i></div>' : ''); const end = () => { l.scrollTop = l.scrollHeight; }; end(); document.fonts?.ready.then(end); l.querySelectorAll('img').forEach(x => { if (!x.complete) x.onload = end; }); }
-function comp() {
-  $('#comp').innerHTML = recT ? `${ib('x', 'reccancel', 'Annuler')}<span class="rec">Enregistrement <span id="rt">0:00</span></span><button type="button" class="ib go" data-a="recsend" aria-label="Envoyer le message vocal">${I('send')}</button>`
-    : `${ib('smile', 'emoji', 'Émojis')}${ib('paperclip', 'attach', 'Joindre un fichier')}<input id="txt" placeholder="Votre message" aria-label="Votre message" autocomplete="off"><button class="ib go" id="go" type="button" data-a="rec" aria-label="Message vocal">${I('mic')}</button>`.replace(/<button class="ib" /g, '<button type="button" class="ib" ');
+function head() {
+  const c = conv(S.chat), o = $('#hd'); if (!c || !o) return;
+  const ty = people(c.id).filter(p => S.typing.has(p.id)).map(p => p.name.split(' ')[0]), n = people(c.id);
+  const sub = ty.length ? (c.kind === 'group' ? ty.join(', ') + (ty.length > 1 ? ' écrivent…' : ' écrit…') : 'Écrit…') : c.kind === 'group' ? n.length + (n.length > 1 ? ' membres' : ' membre') : S.online.has(other(c.id)?.id) ? 'En ligne' : other(c.id) ? '@' + other(c.id).handle : '';
+  o.innerHTML = `${pic(c)}<span><b class="cut" style="display:block">${esc(title(c))}</b><span class="s mut cut" style="display:block" aria-live="polite">${esc(sub)}</span></span>`;
 }
-function goBtn() { const v = $('#txt').value.trim(), g = $('#go'); g.innerHTML = I(v ? 'send' : 'mic'); g.type = v ? 'submit' : 'button'; g.dataset.a = v ? 'none' : 'rec'; g.setAttribute('aria-label', v ? 'Envoyer' : 'Message vocal'); }
-function push(c, m) {
-  const d = [...c.m].reverse().find(x => x.day); if (!d || d.day !== 'Aujourd’hui') c.m.push({ day: 'Aujourd’hui' });
-  c.m.push({ h: now(), s: m.f ? 0 : 1, ...m }); chats = [c, ...chats.filter(x => x !== c)];
-  if (S.chat === c.id) log(); if (S.tab === 'chats') list(); rail();
+function linkify(t) { return esc(t).replace(/https?:\/\/(?:(?!&lt;|&gt;|&quot;|&#39;)[^\s])+/g, u => { const e = u.match(/[.,!?;:)]+$/)?.[0] || '', x = e ? u.slice(0, -e.length) : u; return `<a href="${x}" target="_blank" rel="noopener noreferrer nofollow">${x}</a>${e}`; }); }
+function log(keep) {
+  const o = $('#log'), c = conv(S.chat); if (!o || !c) return;
+  const l = S.msgs.get(c.id), atEnd = o.scrollHeight - o.scrollTop - o.clientHeight < 80, top = o.scrollTop;
+  if (!l) return void (o.innerHTML = `<div class="empty"><p class="mut" role="status">${S.loadFail ? '' : 'Chargement…'}</p>${S.loadFail ? '<p>Messages indisponibles.</p><button class="b sm" data-a="chat" data-v="' + c.id + '">Réessayer</button>' : ''}</div>`);
+  const who = new Map(people(c.id).map(p => [p.id, p])), reads = people(c.id).filter(p => p.id !== S.me.id).map(p => new Date(p.read));
+  const nameOf = id => id === S.me.id ? 'Vous' : who.get(id)?.name || 'Ancien membre';
+  let day = '', prev = null;
+  o.innerHTML = (S.more.get(c.id) ? '<button class="b alt sm" style="align-self:center" data-a="older">Messages précédents</button>' : '') + (l.length ? '' : '<div class="day">Aucun message pour le moment</div>') + l.map(m => {
+    const mine = m.sender_id === S.me.id, d = dayName(m.created_at), nd = d !== day, first = nd || prev !== m.sender_id; day = d; prev = m.sender_id;
+    const q = m.reply_to && (l.find(x => x.id === m.reply_to) || quotes.get(m.reply_to)), rs = Object.entries((m.reactions || []).reduce((a, r) => (a[r.emoji] = (a[r.emoji] || 0) + 1, a), {}));
+    const seen = reads.length && reads.every(r => r >= new Date(m.created_at)), st = !mine || m.deleted_at ? '' : m.failed ? '' : m.pending ? 'Envoi…' : `<span class="${seen ? 'read' : ''}" role="img" aria-label="${seen ? 'Lu' : 'Envoyé'}">${I(seen ? 'check-check' : 'check')}</span>`;
+    return (nd ? `<div class="day">${d}</div>` : '') + `<div class="m ${mine ? 'me' : ''} ${first ? 'first' : ''} ${rs.length ? 'r' : ''}" data-m="${m.id}">${c.kind === 'group' && !mine && first ? `<div class="name">${esc(nameOf(m.sender_id))}</div>` : ''}
+      ${m.deleted_at ? `<i class="mut">${deleted}</i>` : `${m.reply_to ? `<div class="q"><b>${esc(q ? nameOf(q.sender_id) : '')}</b><span class="cut" style="display:block">${esc(q ? q.body || deleted : 'Message')}</span></div>` : ''}<span class="tx">${linkify(m.body)}</span>`}
+      <div class="h">${m.failed ? `<button class="miss" data-a="resend" data-v="${m.id}">Non envoyé, réessayer</button>` : hm(m.created_at) + ' ' + st}${m.deleted_at || m.pending || m.failed ? '' : `<button class="act" data-a="act" data-v="${m.id}" aria-label="Actions sur le message">${I('smile')}</button>`}</div>${rs.length ? `<span class="re">${rs.map(([e, n]) => esc(e) + (n > 1 ? ' ' + n : '')).join(' ')}</span>` : ''}</div>`;
+  }).join('');
+  o.scrollTop = keep && !atEnd ? top : atEnd || !keep ? o.scrollHeight : top;
 }
-function answer(c) {
-  const last = c.m[c.m.length - 1], who = c.who || c.mem[Math.floor(Math.random() * c.mem.length)];
-  const up = () => { if (S.chat === c.id && S.tab === 'chats') log(); };
-  setTimeout(() => { last.s = 2; up(); }, 500);
-  setTimeout(() => { last.s = 3; typing = c.id; up(); }, 1300);
-  setTimeout(() => { typing = null; if (S.chat !== c.id || S.tab !== 'chats') c.unread++; push(c, { f: who, k: 'text', t: REPLIES[Math.floor(Math.random() * REPLIES.length)] }); }, 3200);
+function replyBar() { const m = S.reply; $('#rep').innerHTML = m ? `<div class="row" style="padding:8px 12px 0;background:var(--bg)"><div class="q grow" style="margin:0"><b>Réponse à ${m.sender_id === S.me.id ? 'vous-même' : esc(people(S.chat).find(p => p.id === m.sender_id)?.name || 'un ancien membre')}</b><span class="cut" style="display:block">${esc(m.body)}</span></div>${ib('x', 'unreply', 'Annuler la réponse')}</div>` : ''; }
+const grow = () => { const t = $('#txt'); t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 140) + 'px'; };
+
+async function openChat(id) {
+  S.tab = 'chats'; S.chat = id; S.reply = null; S.loadFail = false; draw(); openRoom(id);
+  try { await load(id); if (S.chat === id) { log(); readNow(); } } catch { if (S.chat === id) { S.loadFail = true; log(); } }
 }
-/* Envoi de fichiers simulé : la progression avance, se met en pause et reprend. */
-setInterval(() => chats.forEach(c => c.m.forEach((m, i) => {
-  if (m.k !== 'up' || m.paused) return;
-  m.p = Math.min(100, m.p + (m.demo ? .25 : 7));
-  const el = S.chat === c.id && S.tab === 'chats' && $('#up' + i);
-  if (m.p >= 100) { m.k = m.url ? (m.type.startsWith('image') ? 'img' : 'video') : 'file'; m.src = m.url; m.t = ''; m.s = 2; if (el) log(); }
-  else if (el) { el.querySelector('.track i').style.width = m.p + '%'; el.lastElementChild.innerHTML = `<span class="grow">${size(m.size * m.p / 100)} sur ${size(m.size)}</span><b>${Math.floor(m.p)} %</b>`; }
-})), 400);
-let onPick; const pick = (accept, fn) => { const p = $('#pick'); p.accept = accept; p.value = ''; onPick = fn; p.click(); };
-$('#pick').onchange = e => { const f = [...e.target.files]; if (f.length) onPick(f); };
-const sendFiles = fs => fs.forEach(f => push(chatOf(S.chat), { k: 'up', name: f.name, size: f.size, type: f.type, p: 0, s: 0, url: /^(image|video)/.test(f.type) ? URL.createObjectURL(f) : '' }));
+async function deliver(m) {
+  m.pending = true; m.failed = false; if (S.chat === m.conversation_id) log();
+  const { error } = await sb.from('messages').insert({ id: m.id, conversation_id: m.conversation_id, sender_id: m.sender_id, body: m.body, reply_to: m.reply_to });
+  if (error && error.code !== '23505') { m.pending = false; m.failed = true; if (S.chat === m.conversation_id) log(); return; }
+  try { merge(m.conversation_id, await run(sb.from('messages').select(MSG).eq('id', m.id))); } catch { m.pending = false; }
+  if (S.chat === m.conversation_id) log(); soonRefresh();
+}
 
 /* ---------- Fenêtres ---------- */
 const sheet = (t, h) => { $('#sheet').innerHTML = `<div><div class="row"><h2 class="grow">${t}</h2>${ib('x', 'close', 'Fermer')}</div>${h}</div>`; if (!$('#sheet').open) $('#sheet').showModal(); };
-const people = f => Object.entries(P).map(([k, [n, i]]) => f(k, n, i)).join('');
-let color = '#E0315B', installer = null;
+let picked = new Map();
+const pickList = () => { const m = new Map(contacts().map(p => [p.id, p])); picked.forEach((p, k) => m.set(k, p)); return [...m.values()].map(p => `<label class="opt" style="display:flex">${av(p.name, p.avatar_url, p.id)}<span class="grow cut">${esc(p.name)}</span><input type="checkbox" value="${p.id}" ${picked.has(p.id) ? 'checked' : ''}></label>`).join('') || '<p class="mut">Ajoutez des personnes avec leur identifiant.</p>'; };
+const finder = (f, l) => `<form data-f="${f}" class="row"><input id="fh" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="Identifiant, par exemple @awa_kone" aria-label="Identifiant"><button class="b sm">${l}</button></form>`;
 const sheets = {
-  review: () => sheet('Version de démonstration', `<p>Break est en construction. Vous pouvez tout essayer, mais rien n’est envoyé ni enregistré : comptes, messages et appels sont simulés.</p><h3>Aller à un écran</h3><div class="jump">${[['connexion', 'Connexion'], ['discussions', 'Discussions'], ['statut', 'Un statut'], ['canaux', 'Canaux'], ['appel', 'Appel vidéo'], ['appel-groupe', 'Appel de groupe'], ['nouveau-groupe', 'Créer un groupe'], ['profil', 'Profil']].map(([k, l]) => `<button class="b alt sm" data-a="jump" data-v="${k}">${l}</button>`).join('')}</div><p class="s mut">Les personnes, messages et chiffres sont des exemples.</p>`),
-  new: () => sheet('Nouvelle discussion', `<div><button class="opt" data-a="newgroup">${I('users')}<b>Nouveau groupe</b></button><button class="opt" data-a="newchan">${I('radio')}<b>Nouveau canal</b></button><button class="opt" data-a="soon" data-v="Ajout de contact">${I('user-plus')}<b>Nouveau contact</b></button></div><h3>Vos contacts</h3><div>${people((k, n, i) => `<button class="opt" data-a="contact" data-v="${k}"><img class="av" src="${i}" alt=""><b>${n}</b></button>`)}</div>`),
-  newgroup: () => sheet('Nouveau groupe', `<form data-f="group" style="display:grid;gap:16px"><div class="row"><img class="av" style="width:72px;height:72px;border-radius:22px" src="img/i-groupe.jpg" alt=""><label class="grow">Nom du groupe<input id="gn" maxlength="50" placeholder="Voyage de juillet"></label></div><h3>Qui en fait partie ?</h3><div style="max-height:34dvh;overflow:auto">${people((k, n, i) => `<label class="opt" style="display:flex"><img class="av" src="${i}" alt=""><span class="grow">${n}</span><input type="checkbox" name="mem" value="${k}"></label>`)}</div><button class="b">Créer le groupe</button></form>`),
-  newchan: () => sheet('Nouveau canal', `<form data-f="channel" style="display:grid;gap:16px"><img src="img/i-canal.jpg" alt="" style="height:150px;width:100%;border-radius:18px"><label>Nom du canal<input id="kn" maxlength="50" placeholder="Actualités du quartier"></label><label>Description<input id="kd" maxlength="120" placeholder="De quoi parlez-vous ?"></label><p class="s mut">Vous seul publiez. Vos abonnés lisent et réagissent.</p><button class="b">Créer le canal</button></form>`),
-  newcall: () => sheet('Appeler', `<div>${chats.filter(c => c.group).map(c => `<div class="opt"><img class="av" src="${c.img}" alt=""><b class="grow cut">${esc(c.name)}</b>${ib('phone', 'audio', 'Appel vocal', c.id)}${ib('video', 'video', 'Appel vidéo', c.id)}</div>`).join('')}${people((k, n, i) => `<div class="opt"><img class="av" src="${i}" alt=""><b class="grow">${n}</b>${ib('phone', 'audio', 'Appel vocal', k)}${ib('video', 'video', 'Appel vidéo', k)}</div>`)}</div>`),
-  newstory: () => sheet('Nouveau statut', `<form data-f="story" style="display:grid;gap:16px"><textarea id="sx" class="prev" maxlength="180" aria-label="Texte du statut" placeholder="Quoi de neuf ?" style="background:${color}"></textarea><div class="sw">${['#E0315B', '#43133B', '#17695A', '#B24A00', '#2B4C9B'].map(c => `<button type="button" data-a="color" data-v="${c}" style="background:${c}" aria-label="Couleur ${c}" aria-pressed="${c === color}"></button>`).join('')}</div><button class="b">Publier pour 24 heures</button><button type="button" class="b alt" data-a="storyfile">${I('image')} Choisir une photo ou une vidéo</button></form>`),
-  info: () => { const c = chatOf(S.chat); sheet(c.group ? 'Infos du groupe' : 'Infos du contact', `<div style="display:grid;justify-items:center;gap:10px;text-align:center"><img class="av" style="width:128px;height:128px" src="${ci(c)}" alt=""><h2>${esc(cn(c))}</h2><p class="mut">${c.group ? c.mem.length + 1 + ' membres' : c.on ? 'En ligne' : c.seen || ''}</p><div class="row"><button class="b alt sm" data-a="audio" data-v="${c.id}">${I('phone')} Appeler</button><button class="b sm" data-a="video" data-v="${c.id}">${I('video')} Vidéo</button></div></div>${(x => x.length ? `<h3>Médias partagés</h3><div class="row">${x.slice(-3).map(m => `<img src="${m.src}" alt="" style="width:31%;aspect-ratio:1;border-radius:14px">`).join('')}</div>` : '')(c.m.filter(m => m.k === 'img'))}${c.group ? `<h3>Membres</h3><div>${c.mem.map(k => `<button class="opt" data-a="contact" data-v="${k}"><img class="av" src="${P[k][1]}" alt=""><b>${P[k][0]}</b></button>`).join('')}</div>` : ''}<button class="opt" data-a="mute">${I(c.mute ? 'bell' : 'bell-off')}<b>${c.mute ? 'Réactiver les notifications' : 'Mettre en sourdine'}</b></button>`); },
-  install: () => sheet('Installer ' + APP, `<div class="row">${logo().replace('<svg', '<svg width="72" height="72"')}<p class="grow">L’icône s’ajoute à votre écran d’accueil et l’application s’ouvre en plein écran, sans passer par un store.</p></div><p><b>Android et ordinateur.</b> Dans Chrome ou Edge, un bouton d’installation apparaît ici. Sinon, ouvrez le menu du navigateur et choisissez Installer.</p><p><b>iPhone.</b> Dans Safari, touchez Partager puis Sur l’écran d’accueil.</p>${installer ? '<button class="b" data-a="doinstall">Installer maintenant</button>' : ''}`),
+  new: () => sheet('Nouvelle discussion', `${finder('find', 'Chercher')}<div id="found"></div><button class="opt" data-a="newgroup">${I('users')}<b>Nouveau groupe</b></button><button class="opt" data-a="copy">${I('user-plus')}<b>Copier mon lien d’invitation</b></button>${contacts().length ? `<h3>Vos contacts</h3><div>${contacts().map(p => `<button class="opt" data-a="direct" data-v="${p.id}">${av(p.name, p.avatar_url, p.id)}<b class="cut">${esc(p.name)}</b></button>`).join('')}</div>` : ''}`),
+  newgroup: () => { picked = new Map(); sheet('Nouveau groupe', `<label>Nom du groupe<input id="gn" maxlength="50" placeholder="Voyage de juillet"></label><h3>Qui en fait partie ?</h3>${finder('pick', 'Ajouter')}<div id="pk" style="max-height:32dvh;overflow:auto">${pickList()}</div><button class="b" data-a="creategroup">Créer le groupe</button>`); },
+  info: () => {
+    const c = conv(S.chat), l = people(c.id), adm = l.find(p => p.id === S.me.id)?.role === 'admin', g = c.kind === 'group';
+    sheet(g ? 'Infos du groupe' : 'Infos du contact', `<div class="center">${pic(c, 'av xxl')}<h2>${esc(title(c))}</h2><p class="mut">${g ? l.length + (l.length > 1 ? ' membres' : ' membre') : other(c.id) ? '@' + esc(other(c.id).handle) : ''}</p></div>
+      ${g && adm ? finder('addmember', 'Ajouter') : ''}${g ? `<div>${l.map(p => `<div class="opt">${av(p.name, p.avatar_url, p.id)}<span class="grow"><b class="cut" style="display:block">${esc(p.name)}${p.id === S.me.id ? ' (vous)' : ''}</b>${p.role === 'admin' ? '<span class="s mut">Administrateur</span>' : ''}</span>${p.id !== S.me.id ? ib('message-circle', 'direct', 'Écrire', p.id) + (adm ? ib('x', 'kick', 'Retirer du groupe', p.id) : '') : ''}</div>`).join('')}</div>` : ''}
+      <button class="opt" data-a="mute">${I(c.muted ? 'bell' : 'bell-off')}<b>${c.muted ? 'Réactiver les notifications' : 'Mettre en sourdine'}</b></button>${g ? `<button class="opt miss" data-a="leave">${I('log-out')}<b>Quitter le groupe</b></button>` : ''}`);
+  },
+  act: id => { const m = S.msgs.get(S.chat)?.find(x => x.id === id); if (!m) return; const mine = m.reactions?.find(r => r.user_id === S.me.id)?.emoji;
+    sheet('Message', `<div class="emo">${['👍', '❤️', '😂', '😮', '😢', '🙏'].map(e => `<button data-a="react" data-v="${id}|${e}" aria-pressed="${e === mine}">${e}</button>`).join('')}</div><div><button class="opt" data-a="reply" data-v="${id}">${I('reply')}<b>Répondre</b></button><button class="opt" data-a="copymsg" data-v="${id}">${I('file')}<b>Copier le texte</b></button>${m.sender_id === S.me.id ? `<button class="opt miss" data-a="del" data-v="${id}">${I('x')}<b>Supprimer pour tout le monde</b></button>` : ''}</div>`); },
+  edit: () => sheet('Modifier mon profil', profileForm('Enregistrer')),
+  install: () => sheet('Installer Break', `<div class="row"><img src="/icons/icon.svg" alt="" width="72" height="72"><p class="grow">L’icône s’ajoute à votre écran d’accueil et Break s’ouvre en plein écran.</p></div>${installer ? '<button class="b" data-a="doinstall">Installer maintenant</button>' : ''}<p><b>Android et ordinateur.</b> Dans Chrome ou Edge, ouvrez le menu du navigateur et choisissez Installer.</p><p><b>iPhone.</b> Dans Safari, touchez Partager puis Sur l’écran d’accueil.</p>`),
 };
-
-/* ---------- Appels ---------- */
-let call = null, callT, ringT;
-function startCall(id, video) {
-  $('#sheet').close(); const c = chatOf(id); call = { id, video, g: c && c.group ? c : null, name: c ? cn(c) : P[id][0], img: c ? ci(c) : P[id][1], t: -1, mic: 1, cam: video };
-  if (!$('#call').open) $('#call').showModal(); drawCall(); clearTimeout(ringT); clearInterval(callT);
-  ringT = setTimeout(() => { if (!call) return; call.t = 0; drawCall(); callT = setInterval(() => { call.t++; const e = $('#ct'); if (e) e.textContent = clock(call.t); }, 1000); }, 2200);
-}
-const clock = t => Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0');
-function drawCall() {
-  const c = call, live = c.t >= 0, st = live ? `<span id="ct">${clock(c.t)}</span>` : 'Ça sonne…', awa = c.id === 'awa';
-  const big = !(live && c.video && (awa || c.g));
-  $('#call').innerHTML = (c.g && live && c.video ? `<div class="grid">${c.g.mem.slice(0, 5).map(k => `<figure><img src="${k === 'awa' ? 'img/awa.jpg' : P[k][1]}" alt=""><figcaption>${P[k][0].split(' ')[0]}</figcaption></figure>`).join('')}<figure>${c.cam ? '<img src="img/moi.jpg" alt="" style="object-position:78% 40%">' : `<img src="${me.img}" alt="" style="filter:brightness(.4)">`}<figcaption>Vous</figcaption></figure></div>` : `<img class="bg ${big ? 'blur' : ''}" src="${awa ? 'img/awa.jpg' : c.img}" alt="">`) +
-    (big ? `<div class="mid"><img src="${c.img}" alt=""><h2>${esc(c.name)}</h2><p>${st}</p>${live && c.video ? '<p class="s">Caméra désactivée</p>' : ''}</div>` : `<div class="hd"><div class="grow"><h3>${esc(c.name)}</h3>${st}</div></div>`) +
-    (c.video && !(c.g && live) ? `<div class="self">${c.cam ? '<img src="img/moi.jpg" alt="Votre caméra">' : `<img class="av" src="${me.img}" alt="Caméra coupée">`}</div>` : '') +
-    `<div class="ctl"><button data-a="mic" aria-pressed="${!c.mic}" aria-label="Couper le micro">${I(c.mic ? 'mic' : 'mic-off')}</button><button data-a="cam" aria-pressed="${!!c.video && !c.cam}" aria-label="Caméra">${I(c.cam ? 'video' : 'video-off')}</button><button data-a="soon" data-v="Partage d’écran" aria-label="Partager l’écran">${I('screen-share')}</button><button class="end" data-a="hang" aria-label="Raccrocher">${I('phone-off')}</button></div>`;
-}
-$('#call').onclose = () => { clearTimeout(ringT); clearInterval(callT); if (call) { const m = Math.floor(call.t / 60); calls.unshift({ ...(call.g ? { g: call.id } : { who: call.id }), v: call.video, dir: 'out', h: 'Aujourd’hui, ' + now(), d: call.t < 0 ? 'sans réponse' : m ? m + ' min' : call.t + ' s' }); } call = null; if (S.tab === 'calls') list(); };
-
-/* ---------- Statuts ---------- */
-let sv = null;
-function openStory(i, mine) { sv = { i, n: 0, mine }; if (!$('#story').open) $('#story').showModal(); drawStory(); }
-function drawStory() {
-  const s = sv.mine ? { it: myStory, h: 'Visible pendant 24 heures' } : stories[sv.i], x = s.it[sv.n]; if (!sv.mine) s.seen = 1;
-  $('#story').innerHTML = `<div class="stage" style="background:${x.bg || '#22091F'}">${x.img ? `<img src="${x.img}" alt="${esc(x.t || '')}">` : x.vid ? `<video src="${x.vid}" autoplay muted playsinline style="position:absolute;inset:0;width:100%;height:100%;object-fit:contain"></video>` : `<div class="txt">${esc(x.txt)}</div>`}
-    <div class="nav"><button data-a="sprev" aria-label="Précédent"></button><button data-a="snext" aria-label="Suivant"></button></div>
-    <div class="ov"><div class="bars">${s.it.map((_, j) => `<span class="${j < sv.n ? 'done' : j === sv.n ? 'now' : ''}"><i></i></span>`).join('')}</div><div class="row"><img class="av" style="width:42px;height:42px" src="${sv.mine ? me.img : P[s.who][1]}" alt=""><span class="grow"><b style="display:block">${sv.mine ? 'Mon statut' : P[s.who][0]}</b><span class="s">${s.h}</span></span>${ib('x', 'sclose', 'Fermer')}</div></div>
-    <div class="ft">${x.t ? `<span>${esc(x.t)}</span>` : ''}${sv.mine ? `<span class="row" style="justify-content:center">${I('eye')} Aucune vue pour le moment</span>` : `<form data-f="sreply"><input id="sr" placeholder="Répondre à ${P[s.who][0].split(' ')[0]}" aria-label="Répondre" autocomplete="off"><button class="ib" aria-label="Envoyer">${I('send')}</button></form>`}</div></div>`;
-  $('#story .now i').onanimationend = () => { if (document.activeElement !== $('#sr')) step(1); };
-}
-function step(d) { const L = sv.mine ? myStory : stories[sv.i].it; sv.n += d;
-  if (sv.n < 0) { if (sv.mine || !sv.i) sv.n = 0; else { sv.i--; sv.n = 0; } }
-  else if (sv.n >= L.length) { if (sv.mine || sv.i >= stories.length - 1) return $('#story').close(); sv.i++; sv.n = 0; } drawStory(); }
-$('#story').onclose = () => { $('#story').innerHTML = ''; sv = null; if (!$('#app').hidden) list(); };
-function publish(x) { myStory.push(x); $('#sheet').close(); S.tab = 'status'; draw(); toast('Statut publié'); }
 
 /* ---------- Actions ---------- */
-function direct(k) { let c = chats.find(c => c.who === k); if (!c) { c = { id: k, who: k, unread: 0, m: [{ day: 'Aujourd’hui' }] }; chats.unshift(c); } return c; }
-function openChat(id) { chatOf(id).unread = 0; S.tab = 'chats'; S.chat = id; recT = 0; draw(); }
-function go(k) {
-  ['#sheet', '#call', '#story'].forEach(s => $(s).close());
-  if (k === 'connexion') { S.step = 'hello'; $('#auth').hidden = false; $('#app').hidden = true; return auth(); }
-  S.tab = { statut: 'status', canaux: 'channels', appel: 'calls', 'appel-groupe': 'calls', profil: 'settings' }[k] || 'chats'; if (innerWidth <= 760) S.chat = S.chan = null; enter();
-  if (k === 'discussion') openChat('awa'); if (k === 'statut') openStory(0); if (k === 'appel') startCall('awa', 1); if (k === 'appel-groupe') startCall('fam', 1); if (k === 'nouveau-groupe') sheets.newgroup();
-}
-const menu = h => { const o = $('.menu'); if (o) { o.remove(); if (o.dataset.h === h.slice(0, 20)) return; } $('#comp').insertAdjacentHTML('beforeend', `<div class="menu">${h}</div>`); $('.menu').dataset.h = h.slice(0, 20); };
-let recI; const recStop = () => { clearInterval(recI); const t = recT - 1; recT = 0; comp(); return t; };
+const msgOf = id => S.msgs.get(S.chat)?.find(x => x.id === id);
+const lookup = async () => { const v = $('#fh').value.trim(); if (!v) { $('#fh').focus(); return null; } const [p] = await run(sb.rpc('find_profile', { p_handle: v })); if (!p) throw { code: 'P0002', message: 'Personne ne porte cet identifiant' }; if (p.id === S.me.id) throw { code: 'P0002', message: 'C’est votre propre identifiant' }; return p; };
+const copy = async (t, ok) => { try { await navigator.clipboard.writeText(t); toast(ok); } catch { sheet('À copier', `<input readonly value="${esc(t)}" aria-label="Texte à copier">`); $('#sheet input').select(); } };
 const A = {
-  ...sheets, none() {}, close: () => $('#sheet').close(), toast, soon,
-  step(v) { S.step = v; auth(); const i = $('#auth input'); if (i) i.focus(); },
-  google() { me.phone = 'Connecté avec Google'; S.step = 'profile'; auth(); toast('Compte Google relié (simulation)'); },
-  photo: () => pick('image/*', f => { me.img = URL.createObjectURL(f[0]); me.name = $('#nom').value || me.name; auth(); }),
-  tab(v) { S.tab = v; if (innerWidth <= 760) S.chat = S.chan = null; draw(); }, back() { S.chat = S.chan = null; draw(); },
-  filter(v) { S.filter = v; list(); }, chat: openChat, contact(k) { $('#sheet').close(); openChat(direct(k).id); },
-  chan(v) { S.chan = v; list(); pane(); }, follow(v) { const c = channels.find(x => x.id === v); c.on = !c.on; c.sub += c.on ? 1 : -1; list(); pane(); toast(c.on ? 'Canal suivi' : 'Canal retiré'); },
-  like(i) { const p = channels.find(x => x.id === S.chan).posts[i]; p.on = !p.on; p.r += p.on ? 1 : -1; const t = $('.feed').scrollTop; pane(); $('.feed').scrollTop = t; },
-  video: v => startCall(v, 1), audio: v => startCall(v, 0), hang: () => $('#call').close(), mic() { call.mic = !call.mic; drawCall(); }, cam() { call.video = 1; call.cam = !call.cam; drawCall(); },
-  story: i => openStory(+i), mystory: () => openStory(0, 1), sprev: () => step(-1), snext: () => step(1), sclose: () => $('#story').close(),
-  color(v) { color = v; $('#sx').style.background = v; document.querySelectorAll('.sw button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); },
-  storyfile: () => pick('image/*,video/*', f => { const u = URL.createObjectURL(f[0]); publish(f[0].type.startsWith('video') ? { vid: u } : { img: u }); }),
-  attach: () => menu([['image', 'Photos et vidéos', 'image/*,video/*'], ['file', 'Document, jusqu’à plusieurs Go', '']].map(([i, l, v]) => `<button type="button" data-a="files" data-v="${v}">${I(i)}<b>${l}</b></button>`).join('') + `<button type="button" data-a="soon" data-v="Appareil photo">${I('camera')}<b>Prendre une photo</b></button>`),
-  files(v) { $('.menu').remove(); pick(v, sendFiles); },
-  emoji: () => menu(`<div class="emo">${['😀', '😂', '😍', '😎', '🥳', '😢', '👍', '👏', '🙏', '🔥', '🎉', '💛'].map(e => `<button type="button" data-a="emo" data-v="${e}">${e}</button>`).join('')}</div>`),
-  emo(v) { $('#txt').value += v; $('.menu').remove(); $('#txt').focus(); goBtn(); },
-  pause(i) { const m = chatOf(S.chat).m[i]; m.paused = !m.paused; $('#up' + i).innerHTML = upload(m, i); },
-  rec() { recT = 1; comp(); recI = setInterval(() => { recT++; const e = $('#rt'); if (e) e.textContent = clock(recT - 1); else { clearInterval(recI); recT = 0; } }, 1000); },
-  reccancel: recStop, recsend() { const t = recStop(), c = chatOf(S.chat); push(c, { k: 'voice', d: clock(Math.max(1, t)) }); answer(c); },
-  voice(v, el) { const w = [...el.parentNode.querySelectorAll('.wave i')]; let j = 0; el.innerHTML = I('pause'); const t = setInterval(() => { if (j >= w.length) { clearInterval(t); w.forEach(x => x.classList.remove('on')); el.innerHTML = I('play'); } else w[j++].classList.add('on'); }, 160); },
-  zoom: v => sheet('Photo', `<img src="${v}" alt="" style="width:100%;border-radius:16px">`), mute() { const c = chatOf(S.chat); c.mute = !c.mute; $('#sheet').close(); toast(c.mute ? 'Discussion en sourdine' : 'Notifications réactivées'); },
-  async doinstall() { const i = installer; installer = null; $('#sheet').close(); if (i) await i.prompt(); },
-  logout: () => go('connexion'), jump: go,
+  ...sheets, close: () => $('#sheet').close(),
+  step(v) { step = v; auth(); $('#auth input')?.focus(); },
+  retry() { providers = null; auth(); loadProviders(); sb.auth.getSession().then(({ data }) => data.session && signedIn(data.session.user.id)); },
+  async google() { await run(sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + '/' } })); },
+  tab(v) { S.tab = v; if (S.chat) { S.chat = null; stopRoom(); } draw(); }, back() { S.chat = null; stopRoom(); draw(); },
+  filter(v) { S.filter = v; list(); }, reload() { S.failed = false; rows(); refresh(); }, chat: openChat,
+  async older() { const o = $('#log'), h = o.scrollHeight - o.scrollTop, id = S.chat; await load(id, true); if (S.chat === id) { log(true); o.scrollTop = o.scrollHeight - h; } },
+  async direct(id) { const c = await run(sb.rpc('start_direct', { p_other: id })); await refresh(); $('#sheet').close(); openChat(c); },
+  async creategroup() { const n = $('#gn').value.trim(); if (!n) { toast('Donnez un nom au groupe'); return $('#gn').focus(); } if (!picked.size) return toast('Choisissez au moins une personne'); const c = await run(sb.rpc('create_group', { p_name: n, p_members: [...picked.keys()] })); await refresh(); $('#sheet').close(); openChat(c); },
+  async kick(id) { await run(sb.rpc('remove_member', { p_conversation: S.chat, p_user: id })); await refresh(); sheets.info(); },
+  leave: () => sheet('Quitter le groupe ?', '<p>Vous ne verrez plus ses messages. Un administrateur pourra vous ajouter à nouveau.</p><button class="b" data-a="leaveok">Quitter le groupe</button>'),
+  async leaveok() { const c = S.chat; await run(sb.rpc('remove_member', { p_conversation: c, p_user: S.me.id })); $('#sheet').close(); S.chat = null; S.msgs.delete(c); stopRoom(); await refresh(); draw(); toast('Vous avez quitté le groupe'); },
+  async mute() { const c = conv(S.chat); await run(sb.from('members').update({ muted: !c.muted }).eq('conversation_id', c.id).eq('user_id', S.me.id)); $('#sheet').close(); toast(c.muted ? 'Notifications réactivées' : 'Discussion en sourdine'); refresh(); },
+  async react(v) { const [id, e] = v.split('|'), m = msgOf(id), same = m.reactions?.some(r => r.user_id === S.me.id && r.emoji === e); $('#sheet').close();
+    await run(same ? sb.from('reactions').delete().eq('message_id', id).eq('user_id', S.me.id) : m.reactions?.some(r => r.user_id === S.me.id) ? sb.from('reactions').update({ emoji: e }).eq('message_id', id).eq('user_id', S.me.id) : sb.from('reactions').insert({ message_id: id, user_id: S.me.id, emoji: e })); },
+  reply(id) { S.reply = msgOf(id); $('#sheet').close(); replyBar(); $('#txt').focus(); }, unreply() { S.reply = null; replyBar(); },
+  copymsg(id) { const t = msgOf(id).body; $('#sheet').close(); copy(t, 'Texte copié'); },
+  async del(id) { $('#sheet').close(); await run(sb.rpc('delete_message', { p_message: id })); },
+  resend(id) { deliver(msgOf(id)); }, copy: () => copy(`${location.origin}/?u=${S.me.handle}`, 'Lien d’invitation copié'),
+  demo() { location.href = '/demo/'; }, async doinstall() { const i = installer; installer = null; $('#sheet').close(); if (i) await i.prompt(); },
+  async logout() { await sb.auth.signOut({ scope: 'local' }); },
 };
-document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset.v, b); else if (e.target.tagName === 'DIALOG' && e.target.id === 'sheet') e.target.close(); });
-document.addEventListener('input', e => { if (e.target.id === 'q') { S.q = e.target.value; $('#rows').innerHTML = rows(); } if (e.target.id === 'txt') goBtn(); if (e.target.id === 'otp') { e.target.value = e.target.value.replace(/\D/g, ''); } });
-const need = (id, t) => { const v = $(id).value.trim(); if (!v) { toast(t); $(id).focus(); } return v; };
 const F = {
-  phone() { const v = $('#tel').value.replace(/[^\d ]/g, '').trim(); if (v.replace(/ /g, '').length < 8) { toast('Entrez un numéro complet, sans l’indicatif'); return $('#tel').focus(); } S.phone = v; me.phone = $('#cc').value.split(' ')[0] + ' ' + v; A.step('code'); },
-  code() { if ($('#otp').value.length < 6) return toast('Le code contient six chiffres'); A.step('profile'); },
-  profile() { const v = need('#nom', 'Indiquez votre nom'); if (v) { me.name = v; S.tab = 'chats'; enter(); toast('Bienvenue, ' + v.split(' ')[0]); } },
-  send() { const v = $('#txt').value.trim(); if (!v) return; const c = chatOf(S.chat); $('#txt').value = ''; goBtn(); push(c, { k: 'text', t: v }); $('#txt').focus(); answer(c); },
-  group(f) { const mem = [...f.querySelectorAll(':checked')].map(x => x.value), n = need('#gn', 'Donnez un nom au groupe'); if (!n) return; if (!mem.length) return toast('Choisissez au moins une personne'); const c = { id: 'g' + Date.now(), group: 1, name: n, img: 'img/i-groupe.jpg', mem, unread: 0, m: [{ day: 'Aujourd’hui' }] }; chats.unshift(c); $('#sheet').close(); openChat(c.id); toast('Groupe créé'); },
-  channel() { const n = need('#kn', 'Donnez un nom au canal'); if (!n) return; const c = { id: 'k' + Date.now(), name: n, img: 'img/i-canal.jpg', sub: 0, on: 1, mine: 1, d: $('#kd').value.trim() || 'Nouveau canal', posts: [] }; channels.unshift(c); $('#sheet').close(); S.tab = 'channels'; S.chan = c.id; draw(); toast('Canal créé'); },
-  post() { const v = need('#post', 'Écrivez votre publication'); if (v) { channels.find(x => x.id === S.chan).posts.unshift({ t: v, h: 'Aujourd’hui, ' + now(), r: 0 }); pane(); } },
-  story() { const v = need('#sx', 'Écrivez quelques mots'); if (v) publish({ txt: v, bg: color }); },
-  sreply() { const v = $('#sr').value.trim(); if (!v) return; const s = stories[sv.i], x = s.it[sv.n]; push(direct(s.who), { k: 'text', t: v, q: 'Statut : ' + (x.t || x.txt) }); $('#story').close(); toast('Réponse envoyée'); },
+  async phone() { phone = $('#tel').value.trim(); const p = phone.replace(/[^\d+]/g, '').replace(/^00/, '+'); if (!/^\+\d{8,15}$/.test(p)) return toast('Commencez par l’indicatif, par exemple +33'); await run(sb.auth.signInWithOtp({ phone: p })); A.step('code'); },
+  async code() { const token = $('#otp').value; if (token.length < 6) return toast('Le code contient six chiffres'); await run(sb.auth.verifyOtp({ phone: phone.replace(/[^\d+]/g, '').replace(/^00/, '+'), token, type: 'sms' })); },
+  async profile() {
+    const name = $('#nom').value.trim(), handle = $('#han').value.trim().replace(/^@/, '').toLowerCase(), first = !$('#auth').hidden;
+    if (!name) { toast('Indiquez votre nom'); return $('#nom').focus(); }
+    if (!/^[a-z0-9_]{3,24}$/.test(handle) || autoHandle(handle)) { toast('Identifiant : 3 à 24 lettres sans accent, chiffres ou _'); return $('#han').focus(); }
+    S.me = await run(sb.from('profiles').update({ name, handle }).eq('id', S.me.id).select().single());
+    if (first) enter(); else { $('#sheet').close(); draw(); toast('Profil enregistré'); }
+  },
+  async find() { const p = await lookup(); if (p) $('#found').innerHTML = `<button class="opt" data-a="direct" data-v="${p.id}">${av(p.name, p.avatar_url, p.id)}<span class="grow"><b class="cut" style="display:block">${esc(p.name)}</b><span class="s mut">@${esc(p.handle)}</span></span><span class="follow" style="display:grid;place-items:center">Écrire</span></button>`; },
+  async pick() { const p = await lookup(); if (p) { picked.set(p.id, p); $('#fh').value = ''; $('#pk').innerHTML = pickList(); } },
+  async addmember() { const p = await lookup(); if (p) { await run(sb.rpc('add_member', { p_conversation: S.chat, p_user: p.id })); await refresh(); sheets.info(); toast(p.name + ' a rejoint le groupe'); } },
+  send() { const v = $('#txt').value.trim(); if (!v) return; const m = { id: crypto.randomUUID(), conversation_id: S.chat, sender_id: S.me.id, body: v, reply_to: S.reply?.id || null, created_at: new Date().toISOString(), reactions: [] };
+    $('#txt').value = ''; grow(); S.reply = null; replyBar(); lastTyped = 0; if (!S.msgs.has(S.chat)) S.msgs.set(S.chat, []); merge(S.chat, [m]); deliver(m); $('#txt').focus(); },
 };
-document.addEventListener('submit', e => { e.preventDefault(); F[e.target.dataset.f](e.target); });
-const hash = () => { const k = location.hash.slice(1); if (['connexion', 'discussions', 'discussion', 'statut', 'canaux', 'appel', 'appel-groupe', 'nouveau-groupe', 'profil'].includes(k)) go(k); };
-addEventListener('hashchange', hash);
-/* ---------- Installation (PWA) ---------- */
+const busy = new WeakSet();
+async function guard(el, fn) { if (busy.has(el)) return; busy.add(el); try { await fn(); } catch (e) { toast(explain(e)); } finally { busy.delete(el); } }
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) guard(b, () => A[b.dataset.a](b.dataset.v)); else if (e.target.id === 'sheet') e.target.close(); });
+document.addEventListener('submit', e => { e.preventDefault(); const f = e.target.dataset.f; if (f === 'send') F.send(); else guard(e.target, F[f]); });
+document.addEventListener('keydown', e => { if (e.target.id === 'txt' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover:hover)').matches) { e.preventDefault(); F.send(); } });
+document.addEventListener('change', e => { if (e.target.closest('#pk')) { const p = [...contacts(), ...picked.values()].find(x => x.id === e.target.value); e.target.checked ? picked.set(p.id, p) : picked.delete(p.id); } });
+document.addEventListener('input', e => { if (e.target.id === 'q') { S.q = e.target.value; rows(); } if (e.target.id === 'txt') { grow(); if (e.target.value.trim()) typed(); } if (e.target.id === 'otp') e.target.value = e.target.value.replace(/\D/g, ''); });
+
+/* ---------- Démarrage ---------- */
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; });
 addEventListener('appinstalled', () => { installer = null; toast('Break est installé'); });
 navigator.serviceWorker?.register('/sw.js').catch(() => {});
-auth(); hash();
+const q = new URLSearchParams(location.search);
+if (/^[a-z0-9_]{3,24}$/.test(q.get('u') || '')) { store.set('invite', q.get('u')); history.replaceState(null, '', '/'); }
+if (q.get('error')) { history.replaceState(null, '', '/'); setTimeout(() => toast('La connexion n’a pas abouti, réessayez'), 300); }
+auth();
+// Pas d'appel à Supabase dans le rappel lui-même : la bibliothèque y tient un verrou.
+sb.auth.onAuthStateChange((ev, s) => setTimeout(() => { if (s) signedIn(s.user.id); else if (ev === 'SIGNED_OUT') signedOut(); else if (ev === 'INITIAL_SESSION') loadProviders(); }, 0));
 }
