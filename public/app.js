@@ -36,7 +36,7 @@ function explain(e) {
 const run = async p => { const { data, error } = await p; if (error) throw error; return data; };
 
 const sb = supabase.createClient(CONFIG.url, CONFIG.key, { auth: { flowType: 'pkce' } });
-const fresh = () => ({ me: null, tab: 'chats', chat: null, filter: 'all', q: '', convs: [], mem: new Map(), msgs: new Map(), more: new Map(), reply: null, typing: new Map(), online: new Set() });
+const fresh = () => ({ me: null, tab: 'chats', chat: null, filter: 'all', q: '', convs: [], mem: new Map(), msgs: new Map(), more: new Map(), reply: null, typing: new Map(), online: new Set(), sts: null, chans: null, chan: null, posts: new Map(), postsMore: new Set(), cq: '' });
 let S = fresh(), step = 'hello', phone = '', providers = null, installer = null, live = null, room = null;
 
 /* ---------- Connexion ---------- */
@@ -79,10 +79,10 @@ async function enter() {
   $('#auth').hidden = true; $('#app').hidden = false; draw();
   await refresh(); listen(); invite();
 }
-function signedOut() { opening = null; ups.forEach(m => m.job.stop()); ups.clear(); urls.clear(); $('#view').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
+function signedOut() { opening = null; ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
 // Lien d'invitation : https://…/?u=identifiant, gardé pendant la connexion.
 const store = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
-function invite() { const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
+function invite() { const c = store.get('canal'); if (c) { store.set('canal', null); return A.chan(c); } const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
 
 /* ---------- Données ---------- */
 async function all(make) { const out = []; for (let i = 0; ; i += 1000) { const r = await run(make().range(i, i + 999)); out.push(...r); if (r.length < 1000) return out; } }
@@ -133,6 +133,8 @@ async function listen() {
   live = sb.channel('user:' + S.me.id, { config: { private: true } })
     .on('broadcast', { event: 'message' }, ({ payload }) => onMessage(payload))
     .on('broadcast', { event: 'members' }, soonRefresh)
+    .on('broadcast', { event: 'status' }, () => loadSts())
+    .on('broadcast', { event: 'channel' }, ({ payload }) => { loadChans(); if (S.chan === payload.channel_id) loadPosts(S.chan); })
     .subscribe(s => { if (s === 'SUBSCRIBED') catchUp(); });
 }
 async function onMessage({ conversation_id: c, message_id: id }) {
@@ -140,7 +142,7 @@ async function onMessage({ conversation_id: c, message_id: id }) {
   await refresh(); if (S.chat === c) readNow();
 }
 // Rattrape ce qui a été manqué (veille du téléphone, coupure).
-async function catchUp() { if (!S.me) return; await refresh(); if (S.chat) try { await load(S.chat); log(); readNow(); } catch {} }
+async function catchUp() { if (!S.me) return; loadSts(); loadChans(); if (S.chan) loadPosts(S.chan); await refresh(); if (S.chat) try { await load(S.chat); log(); readNow(); } catch {} }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.me && !$('#app').hidden) catchUp(); });
 addEventListener('online', () => S.me && !$('#app').hidden && catchUp());
 function stopRoom() { if (room) sb.removeChannel(room); room = null; S.typing.clear(); S.online.clear(); }
@@ -154,19 +156,22 @@ let lastTyped = 0; const typed = () => { if (room && Date.now() - lastTyped > 20
 
 /* ---------- Écrans ---------- */
 const TABS = [['chats', 'message-circle', 'Discussions'], ['status', 'circle-dashed', 'Statuts'], ['channels', 'radio', 'Canaux'], ['calls', 'phone', 'Appels']];
-const LATER = { status: ['groupe', 'Statuts', 'Partagez un moment qui disparaît après 24 heures.'], channels: ['canal', 'Canaux', 'Diffusez vos publications à tous vos abonnés.'], calls: ['appel', 'Appels', 'Appelez une personne ou un groupe, en audio ou en vidéo.'] };
+const LATER = { calls: ['appel', 'Appels', 'Appelez une personne ou un groupe, en audio ou en vidéo.'] };
 function draw() { rail(); list(); pane(); }
 function rail() {
-  const u = S.convs.filter(c => c.unread > 0 && !c.muted).length; document.title = u ? `(${u}) Break` : 'Break';
-  $('#rail').innerHTML = `<div class="logo">${logo()}</div>` + TABS.map(([k, i, l]) => `<button data-a="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${I(i)}<span>${l}</span>${k === 'chats' && u ? `<span class="n" aria-label="${u} non lues">${u}</span>` : ''}</button>`).join('') +
+  const nb = { chats: S.convs.filter(c => c.unread > 0 && !c.muted).length, status: groups().filter(g => g.items.some(x => !x.seen)).length, channels: (S.chans || []).filter(c => c.unread > 0).length };
+  const u = nb.chats; document.title = u ? `(${u}) Break` : 'Break';
+  $('#rail').innerHTML = `<div class="logo">${logo()}</div>` + TABS.map(([k, i, l]) => `<button data-a="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${I(i)}<span>${l}</span>${nb[k] ? `<span class="n" aria-label="${nb[k]} à voir">${nb[k]}</span>` : ''}</button>`).join('') +
     `<button class="me" data-a="tab" data-v="settings" ${S.tab === 'settings' ? 'aria-current="page"' : ''}>${av(S.me.name, S.me.avatar_url, S.me.id, 'mini')}<span>Profil</span></button>`;
 }
 function list() {
   const h = (t, b = '') => `<div class="head"><h2>${t}</h2>${b}</div>`;
   if (S.tab === 'chats') { $('#list').innerHTML = h('Discussions', ib('plus', 'new', 'Nouvelle discussion')) + `<div class="find">${I('search')}<input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher" value="${esc(S.q)}"></div><div class="chips">${[['all', 'Toutes'], ['new', 'Non lues'], ['grp', 'Groupes']].map(([k, l]) => `<button data-a="filter" data-v="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join('')}</div><div class="body" id="rows"></div>`; return rows(); }
   if (S.tab === 'settings') return void ($('#list').innerHTML = h('Profil') + `<div class="body"><div class="it">${av(S.me.name, S.me.avatar_url, S.me.id, 'av xl')}<span><b style="font-size:20px">${esc(S.me.name)}</b><span class="sub">@${esc(S.me.handle)}</span></span></div>
-    ${[['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], ['settings', 'edit', 'Modifier mon profil', 'Nom et identifiant'], ['monitor-smartphone', 'install', 'Installer Break', 'Sur téléphone, tablette et ordinateur'], ['eye', 'demo', 'Voir la démonstration', 'Statuts, canaux et appels à venir']].map(([i, a, t, d]) => `<button class="it" data-a="${a}"><span class="ib" style="background:var(--soft)">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub">${d}</span></span></button>`).join('')}
+    ${[['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], ['settings', 'edit', 'Modifier mon profil', 'Nom et identifiant'], ['monitor-smartphone', 'install', 'Installer Break', 'Sur téléphone, tablette et ordinateur'], ['eye', 'demo', 'Voir la démonstration', 'Avec les appels, à venir']].map(([i, a, t, d]) => `<button class="it" data-a="${a}"><span class="ib" style="background:var(--soft)">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub">${d}</span></span></button>`).join('')}
     <button class="it miss" data-a="logout"><span class="ib">${I('log-out')}</span><b>Se déconnecter</b></button></div>`);
+  if (S.tab === 'status') return void ($('#list').innerHTML = h('Statuts', ib('type', 'newstory', 'Statut texte') + ib('camera', 'storyfile', 'Photo ou vidéo')) + `<div class="body">${stsHTML()}</div>`);
+  if (S.tab === 'channels') { $('#list').innerHTML = h('Canaux', ib('plus', 'newchan', 'Créer un canal')) + `<div class="find">${I('search')}<input id="cq" type="search" placeholder="Chercher un canal" aria-label="Chercher un canal" value="${esc(S.cq)}"></div><div class="body" id="crows"></div>`; return crows(); }
   $('#list').innerHTML = h(LATER[S.tab][1]) + `<div class="body"><div class="empty only-m"><img src="/img/i-${LATER[S.tab][0]}.jpg" alt=""><h3>Bientôt disponible</h3><p class="mut">${LATER[S.tab][2]}</p><a class="b sm" href="/demo/">Voir la démonstration</a></div><p class="mut only-d" style="padding:0 20px">Bientôt disponible.</p></div>`;
 }
 const deleted = 'Message supprimé';
@@ -182,8 +187,11 @@ function rows() {
   }).join('') || '<div class="empty"><p class="mut">Aucune discussion ne correspond.</p></div>';
 }
 function pane() {
-  const c = S.tab === 'chats' && conv(S.chat); $('#app').classList.toggle('open', !!c);
+  const c = S.tab === 'chats' && conv(S.chat), k = S.tab === 'channels' && chanOf(S.chan); $('#app').classList.toggle('open', !!(c || k));
+  if (k) return chanPane(k);
   if (!c) {
+    const E = { status: ['groupe', 'Un moment, pendant 24 heures', 'Partagez une photo, une vidéo ou quelques mots avec les personnes à qui vous écrivez.', 'newstory', 'Ajouter un statut'], channels: ['canal', 'Faites passer le message', 'Un canal diffuse vos publications à tous ceux qui le suivent.', 'newchan', 'Créer un canal'] }[S.tab];
+    if (E) return void ($('#pane').innerHTML = `<div class="empty"><img src="/img/i-${E[0]}.jpg" alt=""><h2>${E[1]}</h2><p class="mut">${E[2]}</p><button class="b sm" data-a="${E[3]}">${E[4]}</button></div>`);
     const [i, t, d] = LATER[S.tab] ? [LATER[S.tab][0], 'Bientôt disponible', LATER[S.tab][2]] : S.tab === 'settings' ? ['appel', 'Break, partout avec vous', 'Installez l’application pour la retrouver sur votre écran d’accueil.'] : ['groupe', 'Choisissez une discussion', 'Ou réunissez tout le monde dans un groupe.'];
     return void ($('#pane').innerHTML = `<div class="empty"><img src="/img/i-${i}.jpg" alt=""><h2>${t}</h2><p class="mut">${d}</p>${LATER[S.tab] ? '<a class="b sm" href="/demo/">Voir la démonstration</a>' : S.tab === 'settings' ? '<button class="b sm" data-a="install">Installer</button>' : '<button class="b sm" data-a="newgroup">Créer un groupe</button>'}</div>`);
   }
@@ -197,6 +205,11 @@ function head() {
   o.innerHTML = `${pic(c)}<span><b class="cut" style="display:block">${esc(title(c))}</b><span class="s mut cut" style="display:block" aria-live="polite">${esc(sub)}</span></span>`;
 }
 function linkify(t) { return esc(t).replace(/https?:\/\/(?:(?!&lt;|&gt;|&quot;|&#39;)[^\s])+/g, u => { const e = u.match(/[.,!?;:)]+$/)?.[0] || '', x = e ? u.slice(0, -e.length) : u; return `<a href="${x}" target="_blank" rel="noopener noreferrer nofollow">${x}</a>${e}`; }); }
+// Remplace le contenu en gardant les images déjà affichées, pour éviter tout clignotement.
+function swap(o, html) {
+  const kept = new Map([...o.querySelectorAll('img.big')].map(i => [i.src, i])); o.innerHTML = html;
+  o.querySelectorAll('img.big').forEach(i => { const k = kept.get(i.src); if (k && k !== i) { k.style.cssText = i.style.cssText; i.replaceWith(k); } });
+}
 function log(keep) {
   const o = $('#log'), c = conv(S.chat); if (!o || !c) return;
   const l = S.msgs.get(c.id), atEnd = o.scrollHeight - o.scrollTop - o.clientHeight < 80, top = o.scrollTop;
@@ -204,16 +217,14 @@ function log(keep) {
   const who = new Map(people(c.id).map(p => [p.id, p])), reads = people(c.id).filter(p => p.id !== S.me.id).map(p => new Date(p.read));
   const nameOf = id => id === S.me.id ? 'Vous' : who.get(id)?.name || 'Ancien membre';
   let day = '', prev = null;
-  const kept = new Map([...o.querySelectorAll('img.big')].map(i => [i.src, i]));
-  o.innerHTML = (S.more.get(c.id) ? '<button class="b alt sm" style="align-self:center" data-a="older">Messages précédents</button>' : '') + (l.length ? '' : '<div class="day">Aucun message pour le moment</div>') + l.map(m => {
+  swap(o, (S.more.get(c.id) ? '<button class="b alt sm" style="align-self:center" data-a="older">Messages précédents</button>' : '') + (l.length ? '' : '<div class="day">Aucun message pour le moment</div>') + l.map(m => {
     const mine = m.sender_id === S.me.id, d = dayName(m.created_at), nd = d !== day, first = nd || prev !== m.sender_id; day = d; prev = m.sender_id;
     const q = m.reply_to && (l.find(x => x.id === m.reply_to) || quotes.get(m.reply_to)), rs = Object.entries((m.reactions || []).reduce((a, r) => (a[r.emoji] = (a[r.emoji] || 0) + 1, a), {}));
     const seen = reads.length && reads.every(r => r >= new Date(m.created_at)), st = !mine || m.deleted_at ? '' : m.failed ? '' : m.pending ? (m.job && !m.sent ? '' : 'Envoi…') : `<span class="${seen ? 'read' : ''}" role="img" aria-label="${seen ? 'Lu' : 'Envoyé'}">${I(seen ? 'check-check' : 'check')}</span>`;
     return (nd ? `<div class="day">${d}</div>` : '') + `<div class="m ${mine ? 'me' : ''} ${first ? 'first' : ''} ${rs.length ? 'r' : ''} ${pictured(m) ? 'pic2' : ''}" data-m="${m.id}">${c.kind === 'group' && !mine && first ? `<div class="name">${esc(nameOf(m.sender_id))}</div>` : ''}
       ${m.deleted_at ? `<i class="mut">${deleted}</i>` : `${m.reply_to ? `<div class="q"><b>${esc(q ? nameOf(q.sender_id) : '')}</b><span class="cut" style="display:block">${esc(q ? brief(q) : 'Message')}</span></div>` : ''}${m.file_path ? media(m) : ''}${m.body ? `<span class="tx">${linkify(m.body)}</span>` : ''}`}
       <div class="h">${m.failed ? `<button class="miss" data-a="resend" data-v="${m.id}">Non envoyé, réessayer</button>` : hm(m.created_at) + ' ' + st}${m.deleted_at || m.pending || m.failed ? '' : `<button class="act" data-a="act" data-v="${m.id}" aria-label="Actions sur le message">${I('smile')}</button>`}</div>${rs.length ? `<span class="re">${rs.map(([e, n]) => esc(e) + (n > 1 ? ' ' + n : '')).join(' ')}</span>` : ''}</div>`;
-  }).join('');
-  o.querySelectorAll('img.big').forEach(i => { const k = kept.get(i.src); if (k && k !== i) { k.style.cssText = i.style.cssText; i.replaceWith(k); } });
+  }).join(''));
   sign(l.flatMap(m => m.file_path && pictured(m) && shown(m) ? [[shown(m), m.file_r2]] : []));
   o.scrollTop = keep && !atEnd ? top : atEnd || !keep ? o.scrollHeight : top;
 }
@@ -246,7 +257,7 @@ async function sign(items) {
   const put = (p, url) => urls.set(p, { url, exp: now + (url ? TTL - 600 : 60) * 1e3 }), a = [...new Set(need.filter(x => x[1]).map(x => x[0]))], b = [...new Set(need.filter(x => !x[1]).map(x => x[0]))];
   try { await Promise.all([a.length && r2('get', { paths: a }).then(d => a.forEach(p => put(p, d.urls[p]))), b.length && run(box.createSignedUrls(b, TTL)).then(l => l.forEach(x => put(x.path, x.signedUrl)))]); }
   catch { need.forEach(([p]) => urls.get(p)?.url || urls.delete(p)); return; }
-  log(true);
+  log(true); feed();
 }
 const local = (path, blob) => urls.set(path, { url: URL.createObjectURL(blob), exp: Infinity });
 function media(m) {
@@ -320,54 +331,175 @@ async function poster(f) {
   catch { return null; } finally { v.removeAttribute('src'); v.load(); URL.revokeObjectURL(u); }
 }
 const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true, hidden: true }); document.body.append(input);
-function pick(accept, raw) { input.accept = accept; input.value = ''; input.onchange = () => choose([...input.files], raw); input.click(); }
+const MAXS = { status: 200 * 1024 ** 2 }, maxOf = to => MAXS[to.k] || MAX;
+const here = () => S.tab === 'chats' && S.chat ? { k: 'chat', id: S.chat } : S.tab === 'channels' && chanOf(S.chan)?.mine ? { k: 'chan', id: S.chan } : null;
+const still = to => to.k === 'status' || here()?.id === to.id;
+function pick(accept, raw, to = here()) { input.accept = accept; input.value = ''; input.onchange = () => choose([...input.files], raw, to); input.click(); }
 let chosen = null;
-async function choose(files, raw) {
-  if (!files.length || !S.chat) return;
+async function choose(files, raw, to = here()) {
+  if (!files.length || !to) return;
   if (files.length > 10) toast('Dix fichiers à la fois au maximum');
-  const chat = S.chat, list = []; sheet('Préparation…', '<p class="mut" role="status">Un instant.</p>');
+  const MAX = maxOf(to); let list = []; sheet('Préparation…', '<p class="mut" role="status">Un instant.</p>');
   for (const f of files.slice(0, 10)) {
     const type = /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(f.type) ? f.type : 'application/octet-stream', x = { name: f.name || 'fichier', type, blob: f };
     if (!raw && /^image\//.test(type) && type !== 'image/svg+xml') try { const p = await photo(f); x.blob = p.b; x.w = p.w; x.h = p.h; x.type = p.b.type; if (p.b !== f) x.name = x.name.replace(/\.[^.]*$/, '') + '.jpg'; } catch {}
     if (/^video\//.test(type)) { const p = await poster(f); if (p) { x.thumb = p.b; x.w = p.vw; x.h = p.vh; } }
     if (x.blob.size) list.push(x);
   }
-  if (S.chat !== chat || !$('#sheet').open) return;
+  if (!still(to) || !$('#sheet').open) return;
+  if (to.k === 'status') { list = list.filter(x => /^video\//.test(x.type) || (/^image\//.test(x.type) && x.w)); if (!list.length) return sheet('Fichier non pris en charge', '<p>Un statut accepte une photo ou une vidéo.</p><button class="b" data-a="close">D’accord</button>'); }
   const big = list.filter(x => x.blob.size > MAX), ok = list.filter(x => x.blob.size <= MAX);
   if (!ok.length) { return sheet('Fichier trop lourd', `<p>${big.length ? `${esc(big[0].name)} pèse ${size(big[0].blob.size)}. La limite est de ${size(MAX)}.` : 'Ce fichier est vide.'}</p><button class="b" data-a="close">D’accord</button>`); }
-  chosen = { chat, list: ok, big: big.length }; preview();
+  chosen = { to, list: ok, big: big.length }; preview();
 }
 function preview() {
-  const cap = $('#cap')?.value || '', n = chosen.list.length;
-  sheet(n > 1 ? `Envoyer ${n} fichiers` : 'Envoyer', `<div class="thumbs">${chosen.list.map((x, i) => { const b = x.thumb || (x.w && /^image\//.test(x.type) ? x.blob : null); if (b && !x.url) x.url = URL.createObjectURL(b); return `<figure>${x.url ? `<img src="${x.url}" alt="">` : `<span>${I(/^video\//.test(x.type) ? 'video' : 'file')}</span>`}<figcaption class="cut">${esc(x.name)}<br>${size(x.blob.size)}</figcaption>${n > 1 ? ib('x', 'unpick', 'Retirer', i) : ''}</figure>`; }).join('')}</div>${chosen.big ? `<p class="miss">${chosen.big > 1 ? chosen.big + ' fichiers dépassent' : 'Un fichier dépasse'} ${size(MAX)} et ne ${chosen.big > 1 ? 'partiront' : 'partira'} pas.</p>` : ''}<form data-f="sendfiles"><label>Légende<input id="cap" maxlength="1000" value="${esc(cap)}" placeholder="Facultative"></label><button class="b">Envoyer</button></form>`);
+  const cap = $('#cap')?.value || '', n = chosen.list.length, MAX = maxOf(chosen.to), act = { chat: 'Envoyer', chan: 'Publier', status: 'Publier pour 24 heures' }[chosen.to.k];
+  sheet(chosen.to.k === 'status' ? 'Nouveau statut' : n > 1 ? `${act} ${n} fichiers` : act, `<div class="thumbs">${chosen.list.map((x, i) => { const b = x.thumb || (x.w && /^image\//.test(x.type) ? x.blob : null); if (b && !x.url) x.url = URL.createObjectURL(b); return `<figure>${x.url ? `<img src="${x.url}" alt="">` : `<span>${I(/^video\//.test(x.type) ? 'video' : 'file')}</span>`}<figcaption class="cut">${esc(x.name)}<br>${size(x.blob.size)}</figcaption>${n > 1 ? ib('x', 'unpick', 'Retirer', i) : ''}</figure>`; }).join('')}</div>${chosen.big ? `<p class="miss">${chosen.big > 1 ? chosen.big + ' fichiers dépassent' : 'Un fichier dépasse'} ${size(MAX)} et ne ${chosen.big > 1 ? 'partiront' : 'partira'} pas.</p>` : ''}<form data-f="sendfiles"><label>Légende<input id="cap" maxlength="1000" value="${esc(cap)}" placeholder="Facultative"></label><button class="b">${act}</button></form>`);
 }
 const shortName = n => { if (n.length <= 200) return n; const e = n.match(/\.[^.]{1,8}$/)?.[0] || ''; return n.slice(0, 200 - e.length) + e; };
+const wait = new Map(); // statuts et publications pas encore en ligne
+const repaint = m => { if (!m.to || m.to.k === 'chat') { if (S.chat === m.conversation_id) log(true); } else if (m.to.k === 'status') { if (S.tab === 'status') list(); } else feed(); };
+async function publish(m) {
+  m.pending = true; m.failed = false; repaint(m);
+  const st = m.to.k === 'status', row = { id: m.id, body: m.body || null, ...(m.file_path ? Object.fromEntries(FILE.filter(k => k !== 'file_r2').map(k => [k, m[k]])) : {}), ...(st ? { user_id: S.me.id, bg: m.bg || null } : { channel_id: m.to.id }) };
+  const { error } = await sb.from(st ? 'statuses' : 'posts').insert(row);
+  if (error && error.code !== '23505') { m.pending = false; m.failed = true; toast(explain(error)); return repaint(m); }
+  wait.delete(m.id); if (st) { toast('Statut publié'); await loadSts(); } else { await loadPosts(m.to.id); loadChans(); }
+}
+const waiting = (k, id) => [...wait.values()].filter(m => m.to.k === k && m.to.id === id).map(m => `<div class="card"><div class="row">${urls.get(shown(m))?.url ? `<img class="mini2" src="${esc(urls.get(shown(m)).url)}" alt="">` : `<span class="ib">${I('file')}</span>`}<b class="grow cut">${esc(m.body || m.file_name || 'Publication')}</b></div>${m.job && !m.sent ? `<div class="up" id="up-${m.id}">${barHTML(m)}</div>` : m.pending ? '<p class="s mut">Publication…</p>' : ''}${m.failed ? `<div class="row"><button class="miss grow" data-a="resend" data-v="${m.id}">Non publié, réessayer</button>${m.sent || !m.job ? ib('x', 'cancel', 'Abandonner', m.id) : ''}</div>` : ''}</div>`).join('');
 function upload(m) {
-  m.pending = true; m.failed = m.paused = false; ups.set(m.id, m); if (S.chat === m.conversation_id) log(true); m.job.start(); awake();
+  m.pending = true; m.failed = m.paused = false; ups.set(m.id, m); repaint(m); m.job.start(); awake();
 }
 function prepare(x, body, reply) {
-  const id = crypto.randomUUID(), ext = x.name.match(/\.([a-z0-9]{1,8})$/i)?.[1].toLowerCase(), path = `${chosen.chat}/${S.me.id}/${id}${ext ? '.' + ext : ''}`;
-  const m = { id, conversation_id: chosen.chat, sender_id: S.me.id, body, reply_to: reply, created_at: new Date().toISOString(), reactions: [], file_path: path, file_name: shortName(x.name), file_type: x.type, file_size: x.blob.size, file_w: x.w || null, file_h: x.h || null, file_r2: true, p: 0 };
+  const id = crypto.randomUUID(), ext = x.name.match(/\.([a-z0-9]{1,8})$/i)?.[1].toLowerCase(), to = chosen.to, path = `${to.id}/${S.me.id}/${id}${ext ? '.' + ext : ''}`;
+  const m = { id, to, conversation_id: to.k === 'chat' ? to.id : undefined, sender_id: S.me.id, body, reply_to: reply, created_at: new Date().toISOString(), reactions: [], file_path: path, file_name: shortName(x.name), file_type: x.type, file_size: x.blob.size, file_w: x.w || null, file_h: x.h || null, file_r2: true, p: 0 };
   local(path, x.blob); if (x.thumb) local(path + '.jpg', x.thumb);
   m.job = sender(m, x, {
     progress: p => { m.p = p; bar(m); },
-    fail: e => { if (!ups.has(id)) return; m.pending = false; m.failed = true; if (e.code) toast(e.message); if (S.chat === m.conversation_id) log(true); awake(); },
-    done: () => { if (!ups.delete(id)) return; m.sent = true; awake(); deliver(m); } });
+    fail: e => { if (!ups.has(id)) return; m.pending = false; m.failed = true; if (e.code) toast(e.message); repaint(m); awake(); },
+    done: () => { if (!ups.delete(id)) return; m.sent = true; awake(); to.k === 'chat' ? deliver(m) : publish(m); } });
+  if (to.k !== 'chat') { wait.set(id, m); return m; }
   if (!S.msgs.has(m.conversation_id)) S.msgs.set(m.conversation_id, []);
   merge(m.conversation_id, [m]); return m;
 }
 addEventListener('beforeunload', e => { if ([...ups.values()].some(m => m.pending)) e.preventDefault(); });
-addEventListener('paste', e => { const f = [...e.clipboardData?.files || []]; if (f.length && S.chat && !document.querySelector('dialog[open]')) { e.preventDefault(); choose(f, false); } });
+addEventListener('paste', e => { const f = [...e.clipboardData?.files || []]; if (f.length && here() && !document.querySelector('dialog[open]')) { e.preventDefault(); choose(f, false); } });
 addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
-addEventListener('drop', e => { const f = [...e.dataTransfer?.files || []]; if (f.length) { e.preventDefault(); if (S.chat && !document.querySelector('dialog[open]')) choose(f, false); } });
+addEventListener('drop', e => { const f = [...e.dataTransfer?.files || []]; if (f.length) { e.preventDefault(); if (here() && !document.querySelector('dialog[open]')) choose(f, false); } });
 $('#view').addEventListener('close', e => { e.target.innerHTML = ''; });
+
+/* ---------- Statuts ---------- */
+const ago = d => { const m = Math.max(0, Math.floor((Date.now() - new Date(d)) / 6e4)); return m < 1 ? 'À l’instant' : m < 60 ? `Il y a ${m} min` : m < 1440 ? `Il y a ${Math.floor(m / 60)} h` : dayName(d) + ' à ' + hm(d); };
+async function loadSts() {
+  const who = S.me?.id; if (!who) return;
+  try { const l = await run(sb.rpc('status_feed')); if (S.me?.id !== who) return; S.sts = l.map(x => ({ ...x, file_r2: true })); S.stsFail = false; } catch { S.stsFail = !S.sts; }
+  rail(); if (S.tab === 'status' && !story) list();
+}
+const fresh24 = () => (S.sts || []).filter(x => new Date(x.expires_at) > Date.now());
+const mySts = () => fresh24().filter(x => x.user_id === S.me.id);
+// Un groupe par personne, les plus récents d'abord.
+const groups = () => { const m = new Map(); fresh24().forEach(x => { if (x.user_id === S.me.id) return; if (!m.has(x.user_id)) m.set(x.user_id, { id: x.user_id, name: x.name, avatar_url: x.avatar_url, items: [] }); m.get(x.user_id).items.push(x); }); return [...m.values()].sort((a, b) => new Date(b.items.at(-1).created_at) - new Date(a.items.at(-1).created_at)); };
+function stsHTML() {
+  const mine = mySts(), g = groups(), views = mine.reduce((n, x) => n + Number(x.views || 0), 0);
+  const row = (p, seen) => `<button class="it" data-a="story" data-v="${p.id}"><span class="ring ${seen ? 'seen' : ''}">${av(p.name, p.avatar_url, p.id)}</span><span class="grow"><b class="cut" style="display:block">${esc(p.name)}</b><span class="sub">${ago(p.items.at(-1).created_at)}</span></span></button>`;
+  const part = (t, l, s) => l.length ? `<h3 class="sec">${t}</h3>` + l.map(p => row(p, s)).join('') : '';
+  return `<button class="it" data-a="${mine.length ? 'story' : 'newstory'}" data-v="${S.me.id}"><span class="ring ${mine.length ? '' : 'seen'}">${av(S.me.name, S.me.avatar_url, S.me.id)}${mine.length ? '' : `<i>${I('plus')}</i>`}</span><span class="grow"><b>Mon statut</b><span class="sub">${mine.length ? `${mine.length} en ligne, ${views ? views + (views > 1 ? ' vues' : ' vue') : 'pas encore vu'}` : 'Il disparaît après 24 heures'}</span></span></button>
+    ${waiting('status', S.me.id)}${part('Récents', g.filter(p => p.items.some(x => !x.seen)), 0)}${part('Déjà vus', g.filter(p => p.items.every(x => x.seen)), 1)}
+    ${S.stsFail ? '<div class="empty"><p>Statuts indisponibles.</p><button class="b sm" data-a="tab" data-v="status">Réessayer</button></div>' : !S.sts ? '<p class="mut" role="status" style="padding:12px 20px">Chargement…</p>' : g.length ? '' : '<p class="mut" style="padding:12px 20px">Les statuts de vos contacts s’afficheront ici. Vous voyez ceux des personnes qui vous ont écrit.</p>'}`;
+}
+let story = null, color = '#E0315B'; // story : { who, n, order }
+const storyItems = () => story.who === S.me.id ? mySts() : groups().find(g => g.id === story.who)?.items || [];
+function openStory(who) {
+  const mine = who === S.me.id, it = mine ? mySts() : groups().find(g => g.id === who)?.items; if (!it?.length) return toast('Ce statut n’est plus disponible');
+  const g = groups(), un = g.filter(p => p.items.some(x => !x.seen)), order = mine ? [who] : [...un, ...g.filter(p => !un.includes(p))].map(p => p.id);
+  story = { who, n: mine ? 0 : Math.max(0, it.findIndex(x => !x.seen)), order }; if (!$('#story').open) $('#story').showModal(); drawStory();
+}
+async function drawStory() {
+  const L = storyItems(), x = L[story.n]; if (!x) return $('#story').close();
+  const me = story, n = story.n, mine = x.user_id === S.me.id, v = isVideo(x), p = mine ? S.me : x, views = Number(x.views || 0);
+  $('#story').innerHTML = `<div class="stage" style="background:${/^#[0-9A-F]{6}$/.test(x.bg) ? x.bg : '#22091F'}">${x.file_path ? '<div class="txt s" role="status">Chargement…</div>' : `<div class="txt">${esc(x.body)}</div>`}
+    <div class="nav"><button data-a="sprev" aria-label="Précédent"></button><button data-a="snext" aria-label="Suivant"></button></div>
+    <div class="ov"><div class="bars">${L.map((_, j) => `<span class="${j < n ? 'done' : j === n ? 'now' : ''}"><i></i></span>`).join('')}</div><div class="row">${av(p.name, p.avatar_url, p.id === x.id ? x.user_id : p.id)}<span class="grow"><b class="cut" style="display:block">${mine ? 'Mon statut' : esc(x.name)}</b><span class="s">${ago(x.created_at)}</span></span>${v ? ib('mic-off', 'ssound', 'Couper ou remettre le son') : ''}${ib('x', 'sclose', 'Fermer')}</div></div>
+    <div class="ft">${x.file_path && x.body ? `<span>${esc(x.body)}</span>` : ''}${mine ? `<span class="row" style="justify-content:center"><button class="pill" data-a="viewers" data-v="${x.id}">${I('eye')} ${views ? views + (views > 1 ? ' vues' : ' vue') : 'Pas encore vu'}</button><button class="pill" data-a="delstory" data-v="${x.id}">${I('x')} Supprimer</button></span>` : `<form data-f="sreply"><input id="sr" maxlength="2000" placeholder="Répondre" aria-label="Répondre" autocomplete="off"><button class="ib" aria-label="Envoyer">${I('send')}</button></form>`}</div></div>`;
+  const i = $('#story .now i'), ok = () => story === me && me.n === n && i.isConnected; i.style.animationPlayState = 'paused'; i.onanimationend = () => stepStory(1);
+  const go = () => { if (ok()) { i.style.animationPlayState = ''; if (!mine && !x.seen) { x.seen = true; sb.from('status_views').insert({ status_id: x.id, user_id: S.me.id }).then(() => {}); } } };
+  if (!x.file_path) return go();
+  await sign([[x.file_path, true]]); if (!ok()) return; const u = urls.get(x.file_path)?.url, t = $('#story .txt'), bad = () => { if (ok()) t.textContent = v ? 'Cette vidéo ne se lit pas ici' : 'Photo indisponible'; go(); };
+  if (!u) return bad();
+  const el = document.createElement(v ? 'video' : 'img'); el.className = 'media'; el.onerror = () => { el.remove(); bad(); };
+  if (v) { el.playsInline = true; el.src = u; el.onplaying = () => { t.textContent = ''; i.style.animation = 'none'; go(); }; el.ontimeupdate = () => { if (el.duration) i.style.width = el.currentTime / el.duration * 100 + '%'; }; el.onended = () => ok() && stepStory(1); t.after(el); el.play().catch(() => { el.muted = true; el.play().catch(() => {}); }); }
+  else { el.alt = x.body || 'Photo'; el.onload = () => { t.textContent = ''; go(); }; el.src = u; t.after(el); }
+}
+function stepStory(d) {
+  if (!story) return; const L = storyItems(); story.n += d; const k = story.order.indexOf(story.who);
+  if (story.n >= L.length) { if (k >= story.order.length - 1) return $('#story').close(); story.who = story.order[k + 1]; story.n = 0; }
+  else if (story.n < 0) { if (k > 0) story.who = story.order[k - 1]; story.n = 0; }
+  drawStory();
+}
+const holdStory = on => { const i = $('#story .now i'), v = $('#story video'); if (i) i.style.animationPlayState = on ? 'paused' : ''; if (v) on ? v.pause() : v.play().catch(() => {}); };
+$('#story').addEventListener('close', () => { $('#story').innerHTML = ''; story = null; if (S.me && !$('#app').hidden) { rail(); if (S.tab === 'status') { list(); loadSts(); } } });
+$('#story').addEventListener('focusin', e => { if (e.target.id === 'sr') holdStory(true); });
+$('#story').addEventListener('focusout', e => { if (e.target.id === 'sr' && !e.target.value) holdStory(false); });
+$('#sheet').addEventListener('close', () => { if (story) holdStory(false); });
+
+/* ---------- Canaux ---------- */
+const nf = n => Number(n).toLocaleString('fr-FR'), subs = c => nf(c.followers) + (c.followers > 1 ? ' abonnés' : ' abonné');
+const chanOf = id => (S.chans || []).find(c => c.id === id);
+let chanTurn = 0, chanJob = null;
+const loadChans = () => (chanJob = fetchChans());
+async function fetchChans() {
+  const who = S.me?.id, me = ++chanTurn; if (!who) return;
+  try { const l = await run(sb.rpc('channel_list', { p_query: S.cq, p_id: S.chan })); if (S.me?.id !== who) return; if (me !== chanTurn) return chanJob; const had = S.chan && chanOf(S.chan); S.chans = l; S.chansFail = false; if (had && !chanOf(S.chan)) { S.chan = null; toast('Ce canal n’existe plus'); if (S.tab === 'channels') pane(); } }
+  catch { S.chansFail = !S.chans; }
+  rail(); if (S.tab === 'channels') { crows(); chanHead(); }
+}
+function crows() {
+  const o = $('#crows'); if (!o) return;
+  if (!S.chans) return void (o.innerHTML = S.chansFail ? '<div class="empty"><p>Canaux indisponibles.</p><button class="b sm" data-a="tab" data-v="channels">Réessayer</button></div>' : '<p class="mut" role="status" style="padding:12px 20px">Chargement…</p>');
+  const q = S.cq.trim().toLowerCase(), l = S.chans.filter(c => c.name.toLowerCase().includes(q)), part = (t, x) => x.length ? `<h3 class="sec">${t}</h3>` + x.map(c => `<div class="it" ${S.chan === c.id ? 'aria-current="true"' : ''}><button class="row grow" data-a="chan" data-v="${c.id}">${av(c.name, null, c.id)}<span class="grow"><b class="cut" style="display:block">${esc(c.name)}</b><span class="sub"><span class="cut">${c.mine || !c.following || !(c.last_body || c.last_file_type) ? subs(c) : esc(brief({ body: c.last_body, file_type: c.last_file_type, file_name: c.last_file_name }))}</span></span></span>${c.unread > 0 ? `<span class="n">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</button>${c.mine || c.following ? '' : `<button class="follow" data-a="follow" data-v="${c.id}" aria-label="Suivre ${esc(c.name)}">Suivre</button>`}</div>`).join('') : '';
+  o.innerHTML = part('Mes canaux', l.filter(c => c.mine)) + part('Suivis', l.filter(c => c.following)) + part('À découvrir', l.filter(c => !c.mine && !c.following)) || `<div class="empty">${q ? '<p class="mut">Aucun canal ne porte ce nom.</p>' : '<img src="/img/i-canal.jpg" alt=""><h3>Créez le premier canal</h3><p class="mut">Vous publiez, vos abonnés lisent et réagissent.</p><button class="b sm" data-a="newchan">Créer un canal</button>'}</div>`;
+}
+function chanPane(c) {
+  $('#pane').innerHTML = `<header class="bar">${ib('arrow-left', 'back', 'Retour').replace('"ib"', '"ib back"')}<div class="who" id="ch"></div><span id="cf"></span>${ib('ellipsis-vertical', 'chaninfo', 'Options du canal')}</header><div class="feed" id="feed" tabindex="0" aria-label="Publications"></div>${c.mine ? `<form id="comp" data-f="post">${ib('paperclip', 'attach', 'Joindre une photo, une vidéo ou un fichier')}<textarea id="txt" rows="1" maxlength="8000" placeholder="Écrire à vos abonnés" aria-label="Votre publication"></textarea><button class="ib go" aria-label="Publier">${I('send')}</button></form>` : ''}`;
+  chanHead(); feed();
+}
+function chanHead() {
+  const c = chanOf(S.chan), o = $('#ch'); if (!c || !o) return;
+  o.innerHTML = `${av(c.name, null, c.id)}<span><b class="cut" style="display:block">${esc(c.name)}</b><span class="s mut">${subs(c)}</span></span>`;
+  $('#cf').innerHTML = c.mine ? '' : `<button class="follow ${c.following ? 'on' : ''}" data-a="follow" data-v="${c.id}" aria-pressed="${c.following}">${c.following ? 'Suivi' : 'Suivre'}</button>`;
+}
+function feed() {
+  const o = $('#feed'), c = chanOf(S.chan); if (!o || !c) return; const l = S.posts.get(c.id), top = o.scrollTop;
+  swap(o, `<img class="cover" src="/img/i-canal.jpg" alt=""><div class="in">${c.description ? `<p class="desc">${linkify(c.description)}</p>` : '<span></span>'}${waiting('chan', c.id)}
+    ${!l ? (S.loadFail ? `<div class="empty"><p>Publications indisponibles.</p><button class="b sm" data-a="chan" data-v="${c.id}">Réessayer</button></div>` : '<p class="mut" role="status">Chargement…</p>') : l.length ? '' : `<p class="mut">${c.mine ? 'Écrivez votre première publication ci-dessous.' : 'Rien de publié pour le moment.'}</p>`}
+    ${(l || []).map(p => `<article class="card">${p.file_path ? media(p) : ''}${p.body ? `<p class="tx">${linkify(p.body)}</p>` : ''}<div class="row"><button class="like" data-a="like" data-v="${p.id}" aria-pressed="${p.liked}" aria-label="J’aime">${I('heart')}${nf(p.likes)}</button><span class="grow s mut">${ago(p.created_at)}</span>${c.mine ? ib('x', 'delpost', 'Supprimer la publication', p.id) : ''}</div></article>`).join('')}
+    ${S.postsMore.has(c.id) ? '<button class="b alt sm" data-a="moreposts" style="justify-self:center">Publications précédentes</button>' : ''}</div>`);
+  sign((l || []).flatMap(m => m.file_path && pictured(m) && shown(m) ? [[shown(m), true]] : [])); o.scrollTop = top;
+}
+async function loadPosts(id, older) {
+  const have = S.posts.get(id) || [];
+  try {
+    const l = (await run(sb.rpc('channel_posts', { p_channel: id, p_before: older && have.length ? have.at(-1).created_at : null }))).map(p => ({ ...p, file_r2: true, likes: Number(p.likes) }));
+    S.posts.set(id, older ? [...have, ...l] : l); l.length === 20 ? S.postsMore.add(id) : S.postsMore.delete(id); S.loadFail = false;
+  } catch { S.loadFail = !S.posts.has(id); }
+  if (S.chan !== id) return; feed();
+  const c = chanOf(id); if (c?.unread > 0 && !document.hidden && !S.loadFail) { c.unread = 0; rail(); crows(); run(sb.rpc('read_channel', { p_channel: id })).catch(() => {}); }
+}
 
 /* ---------- Fenêtres ---------- */
 const sheet = (t, h) => { $('#sheet').innerHTML = `<div><div class="row"><h2 class="grow">${t}</h2>${ib('x', 'close', 'Fermer')}</div>${h}</div>`; if (!$('#sheet').open) $('#sheet').showModal(); };
 let picked = new Map();
 const pickList = () => { const m = new Map(contacts().map(p => [p.id, p])); picked.forEach((p, k) => m.set(k, p)); return [...m.values()].map(p => `<label class="opt" style="display:flex">${av(p.name, p.avatar_url, p.id)}<span class="grow cut">${esc(p.name)}</span><input type="checkbox" value="${p.id}" ${picked.has(p.id) ? 'checked' : ''}></label>`).join('') || '<p class="mut">Ajoutez des personnes avec leur identifiant.</p>'; };
 const finder = (f, l) => `<form data-f="${f}" class="row"><input id="fh" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="Identifiant, par exemple @awa_kone" aria-label="Identifiant"><button class="b sm">${l}</button></form>`;
+const COLORS = [['#E0315B', 'Hibiscus'], ['#43133B', 'Aubergine'], ['#17695A', 'Forêt'], ['#A14600', 'Terre'], ['#2B4C9B', 'Bleu']];
+const chanForm = (f, b, c = {}) => `<form data-f="${f}"><label>Nom du canal<input id="kn" maxlength="50" placeholder="Actualités du quartier" value="${esc(c.name)}"></label><label>Description<input id="kd" maxlength="300" placeholder="De quoi parlez-vous ?" value="${esc(c.description)}"></label><button class="b">${b}</button></form>`;
 const sheets = {
+  newstory: () => sheet('Nouveau statut', `<form data-f="story"><textarea id="sx" class="prev" maxlength="180" aria-label="Texte du statut" placeholder="Quoi de neuf ?" style="background:${color}"></textarea><div class="sw">${COLORS.map(([c, n]) => `<button type="button" data-a="color" data-v="${c}" style="background:${c}" aria-label="${n}" aria-pressed="${c === color}"></button>`).join('')}</div><button class="b">Publier pour 24 heures</button><button type="button" class="b alt" data-a="storyfile">${I('image')} Choisir une photo ou une vidéo</button></form><p class="s mut">Visible par les personnes à qui vous avez écrit ou dont vous avez ouvert la discussion.</p>`),
+  newchan: () => sheet('Nouveau canal', `<img src="/img/i-canal.jpg" alt="" style="height:150px;width:100%;border-radius:18px">${chanForm('channel', 'Créer le canal')}<p class="s mut">Vous seul publiez. Un canal est public : toute personne inscrite sur Break peut le trouver et le lire.</p>`),
+  chaninfo: () => { const c = chanOf(S.chan); sheet('Canal', `<div class="center">${av(c.name, null, c.id, 'av xxl')}<h2>${esc(c.name)}</h2><p class="mut">${subs(c)}</p></div><div><button class="opt" data-a="chanlink">${I('user-plus')}<b>Copier le lien du canal</b></button>${c.mine ? `<button class="opt" data-a="editchan">${I('settings')}<b>Modifier le canal</b></button><button class="opt miss" data-a="delchan">${I('x')}<b>Supprimer le canal</b></button>` : ''}</div>`); },
+  editchan: () => sheet('Modifier le canal', chanForm('savechan', 'Enregistrer', chanOf(S.chan))),
+  delchan: () => sheet('Supprimer ce canal ?', '<p>Toutes ses publications seront effacées pour tout le monde. C’est définitif.</p><button class="b" data-a="delchanok">Supprimer le canal</button><button class="b alt" data-a="close">Garder le canal</button>'),
+  delpost: id => sheet('Supprimer cette publication ?', `<p>Elle disparaîtra pour tous vos abonnés.</p><button class="b" data-a="delpostok" data-v="${esc(id)}">Supprimer</button><button class="b alt" data-a="close">Garder</button>`),
   new: () => sheet('Nouvelle discussion', `${finder('find', 'Chercher')}<div id="found"></div><button class="opt" data-a="newgroup">${I('users')}<b>Nouveau groupe</b></button><button class="opt" data-a="copy">${I('user-plus')}<b>Copier mon lien d’invitation</b></button>${contacts().length ? `<h3>Vos contacts</h3><div>${contacts().map(p => `<button class="opt" data-a="direct" data-v="${p.id}">${av(p.name, p.avatar_url, p.id)}<b class="cut">${esc(p.name)}</b></button>`).join('')}</div>` : ''}`),
   newgroup: () => { picked = new Map(); sheet('Nouveau groupe', `<label>Nom du groupe<input id="gn" maxlength="50" placeholder="Voyage de juillet"></label><h3>Qui en fait partie ?</h3>${finder('pick', 'Ajouter')}<div id="pk" style="max-height:32dvh;overflow:auto">${pickList()}</div><button class="b" data-a="creategroup">Créer le groupe</button>`); },
   info: () => {
@@ -383,7 +515,8 @@ const sheets = {
 };
 
 /* ---------- Actions ---------- */
-const msgOf = id => S.msgs.get(S.chat)?.find(x => x.id === id);
+const msgOf = id => (S.tab === 'channels' ? S.posts.get(S.chan) : S.msgs.get(S.chat))?.find(x => x.id === id);
+const drop = async m => { if (m.file_path) await (m.file_r2 ? r2('remove', { path: m.file_path }).catch(e => { if (e.status !== 404) throw e; }) : run(box.remove([m.file_path, m.file_path + '.jpg']))); };
 const lookup = async () => { const v = $('#fh').value.trim(); if (!v) { $('#fh').focus(); return null; } const [p] = await run(sb.rpc('find_profile', { p_handle: v })); if (!p) throw { code: 'P0002', message: 'Personne ne porte cet identifiant' }; if (p.id === S.me.id) throw { code: 'P0002', message: 'C’est votre propre identifiant' }; return p; };
 const copy = async (t, ok) => { try { await navigator.clipboard.writeText(t); toast(ok); } catch { sheet('À copier', `<input readonly value="${esc(t)}" aria-label="Texte à copier">`); $('#sheet input').select(); } };
 const A = {
@@ -391,7 +524,18 @@ const A = {
   step(v) { step = v; auth(); $('#auth input')?.focus(); },
   retry() { providers = null; auth(); loadProviders(); sb.auth.getSession().then(({ data }) => data.session && signedIn(data.session.user.id)); },
   async google() { await run(sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + '/' } })); },
-  tab(v) { S.tab = v; if (S.chat) { S.chat = null; stopRoom(); } draw(); }, back() { S.chat = null; stopRoom(); draw(); },
+  tab(v) { S.tab = v; S.chan = null; if (S.chat) { S.chat = null; stopRoom(); } if (v === 'status') { S.stsFail = false; loadSts(); } if (v === 'channels') { S.chansFail = false; loadChans(); } draw(); }, back() { S.chat = S.chan = null; stopRoom(); draw(); },
+  story: openStory, sprev: () => stepStory(-1), snext: () => stepStory(1), sclose: () => $('#story').close(), ssound() { const v = $('#story video'); if (v) { v.muted = !v.muted; toast(v.muted ? 'Son coupé' : 'Son activé'); } },
+  color(v) { color = v; $('#sx').style.background = v; document.querySelectorAll('.sw button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); },
+  storyfile: () => pick('image/*,video/*', false, { k: 'status', id: S.me.id }),
+  async viewers(id) { holdStory(true); const l = await run(sb.from('status_views').select('user_id,viewed_at,profiles(name,avatar_url)').eq('status_id', id).order('viewed_at', { ascending: false })); sheet('Vu par', l.map(v => `<div class="opt">${av(v.profiles?.name || 'Ancien contact', v.profiles?.avatar_url, v.user_id)}<span class="grow"><b class="cut" style="display:block">${esc(v.profiles?.name || 'Ancien contact')}</b><span class="s mut">${ago(v.viewed_at)}</span></span></div>`).join('') || '<p class="mut">Personne pour le moment.</p>'); },
+  async delstory(id) { holdStory(true); const x = S.sts.find(s => s.id === id); try { await drop(x); await run(sb.from('statuses').delete().eq('id', id)); } catch (e) { holdStory(false); throw e; } S.sts = S.sts.filter(s => s !== x); toast('Statut supprimé'); if (story) { story.n = Math.min(story.n, mySts().length - 1); mySts().length ? drawStory() : $('#story').close(); } },
+  async chan(id) { S.tab = 'channels'; if (S.chat) { S.chat = null; stopRoom(); } S.chan = id; S.loadFail = false; if (!chanOf(id)) { await loadChans(); if (!chanOf(id)) { S.chan = null; draw(); return toast('Ce canal n’existe plus'); } } draw(); await loadPosts(id); },
+  async follow(id) { const c = chanOf(id), on = !c.following; await run(on ? sb.from('channel_follows').insert({ channel_id: id, user_id: S.me.id }) : sb.from('channel_follows').delete().eq('channel_id', id).eq('user_id', S.me.id)); toast(on ? 'Canal suivi' : 'Vous ne suivez plus ce canal'); await loadChans(); },
+  async like(id) { const p = msgOf(id), on = !p.liked, set = v => { p.liked = v; p.likes += v ? 1 : -1; feed(); }; set(on); try { await run(on ? sb.from('post_likes').insert({ post_id: id, user_id: S.me.id }) : sb.from('post_likes').delete().eq('post_id', id).eq('user_id', S.me.id)); } catch (e) { if (e.code !== '23505') { set(!on); throw e; } } },
+  moreposts: () => loadPosts(S.chan, true), chanlink() { const id = S.chan; $('#sheet').close(); return copy(`${location.origin}/?c=${id}`, 'Lien du canal copié'); },
+  async delchanok() { const id = S.chan; await run(sb.from('channels').delete().eq('id', id)); $('#sheet').close(); S.chan = null; S.posts.delete(id); S.chans = S.chans.filter(c => c.id !== id); draw(); toast('Canal supprimé'); },
+  async delpostok(id) { const p = msgOf(id); await drop(p); await run(sb.from('posts').delete().eq('id', id)); S.posts.set(S.chan, S.posts.get(S.chan).filter(x => x !== p)); $('#sheet').close(); feed(); toast('Publication supprimée'); loadChans(); },
   filter(v) { S.filter = v; list(); }, reload() { S.failed = false; rows(); refresh(); }, chat: openChat,
   async older() { const o = $('#log'), h = o.scrollHeight - o.scrollTop, id = S.chat; await load(id, true); if (S.chat === id) { log(true); o.scrollTop = o.scrollHeight - h; } },
   async direct(id) { const c = await run(sb.rpc('start_direct', { p_other: id })); await refresh(); $('#sheet').close(); openChat(c); },
@@ -404,17 +548,17 @@ const A = {
     await run(same ? sb.from('reactions').delete().eq('message_id', id).eq('user_id', S.me.id) : m.reactions?.some(r => r.user_id === S.me.id) ? sb.from('reactions').update({ emoji: e }).eq('message_id', id).eq('user_id', S.me.id) : sb.from('reactions').insert({ message_id: id, user_id: S.me.id, emoji: e })); },
   reply(id) { S.reply = msgOf(id); $('#sheet').close(); replyBar(); $('#txt').focus(); }, unreply() { S.reply = null; replyBar(); },
   copymsg(id) { const t = msgOf(id).body; $('#sheet').close(); copy(t, 'Texte copié'); },
-  async del(id) { $('#sheet').close(); const m = msgOf(id); if (m.file_path) await (m.file_r2 ? r2('remove', { path: m.file_path }).catch(e => { if (e.status !== 404) throw e; }) : run(box.remove([m.file_path, m.file_path + '.jpg']))); await run(sb.rpc('delete_message', { p_message: id })); },
-  resend(id) { const m = msgOf(id); m.job && !m.sent ? upload(m) : deliver(m); },
+  async del(id) { $('#sheet').close(); const m = msgOf(id); await drop(m); await run(sb.rpc('delete_message', { p_message: id })); },
+  resend(id) { const w = wait.get(id), m = w || msgOf(id); return m.job && !m.sent ? upload(m) : w ? publish(m) : deliver(m); },
   attach: () => sheet('Envoyer', `<div><button class="opt" data-a="photos">${I('image')}<span><b style="display:block">Photos et vidéos</b><span class="s mut">Photos allégées pour partir vite</span></span></button><button class="opt" data-a="files">${I('file')}<span><b style="display:block">Fichier</b><span class="s mut">Document, ou photo en qualité d’origine</span></span></button></div><p class="s mut">Jusqu’à ${size(MAX)} par fichier. Gardez Break ouvert pendant l’envoi.</p>`),
   photos: () => pick('image/*,video/*', false), files: () => pick('', true),
   unpick(i) { chosen.list.splice(i, 1); chosen.list.length ? preview() : $('#sheet').close(); },
   pause(id) { const m = ups.get(id); if (!m) return; m.paused ? upload(m) : (m.paused = true, m.pending = false, m.job.stop()); bar(m); },
-  cancel(id) { const m = ups.get(id); if (!m) return; ups.delete(id); m.job.stop(); m.job.drop(); S.msgs.set(m.conversation_id, S.msgs.get(m.conversation_id).filter(x => x !== m)); log(true); },
+  cancel(id) { const m = ups.get(id) || wait.get(id); if (!m) return; ups.delete(id); if (m.job) { m.job.stop(); m.job.drop(); } if (wait.delete(id)) return repaint(m); S.msgs.set(m.conversation_id, S.msgs.get(m.conversation_id).filter(x => x !== m)); log(true); },
   async view(id) {
     const m = msgOf(id), v = /^video\//.test(m.file_type); $('#view').dataset.id = id;
     await sign([[m.file_path, m.file_r2]]); const u = urls.get(m.file_path)?.url; if (!u) return toast('Fichier indisponible, vérifiez votre réseau');
-    $('#view').innerHTML = `<div class="vb"><span class="grow cut">${esc(m.sender_id === S.me.id ? 'Vous' : people(S.chat).find(p => p.id === m.sender_id)?.name || 'Ancien membre')}</span>${ib('download', 'download', 'Télécharger', id)}${ib('x', 'unview', 'Fermer')}</div>${v ? `<video src="${esc(u)}" controls autoplay playsinline></video>` : `<img src="${esc(u)}" alt="${esc(m.body || 'Photo')}">`}`;
+    $('#view').innerHTML = `<div class="vb"><span class="grow cut">${esc(S.tab === 'channels' ? chanOf(S.chan)?.name : m.sender_id === S.me.id ? 'Vous' : people(S.chat).find(p => p.id === m.sender_id)?.name || 'Ancien membre')}</span>${ib('download', 'download', 'Télécharger', id)}${ib('x', 'unview', 'Fermer')}</div>${v ? `<video src="${esc(u)}" controls autoplay playsinline></video>` : `<img src="${esc(u)}" alt="${esc(m.body || 'Photo')}">`}`;
     const x = $('#view video, #view img'); x.onerror = () => toast(v ? 'Cette vidéo ne se lit pas ici, téléchargez-la' : 'Photo indisponible');
     if (!$('#view').open) $('#view').showModal();
   },
@@ -425,7 +569,16 @@ const A = {
   async logout() { await sb.auth.signOut({ scope: 'local' }); },
 };
 const F = {
-  sendfiles() { if (!chosen || S.chat !== chosen.chat) return $('#sheet').close(); const cap = $('#cap').value.trim(), re = S.reply?.id || null, l = chosen.list.map((x, i) => prepare(x, i ? null : cap || null, i ? null : re)); chosen = null; S.reply = null; replyBar(); $('#sheet').close(); l.forEach(upload); log(); },
+  sendfiles() { if (!chosen || !still(chosen.to)) return $('#sheet').close(); if (chosen.to.k !== 'chat') { const cap = $('#cap').value.trim(), l = chosen.list.map((x, i) => prepare(x, i ? null : cap || null)); chosen = null; $('#sheet').close(); if (l[0].to.k === 'status' && S.tab !== 'status') A.tab('status'); return l.forEach(upload); } const cap = $('#cap').value.trim(), re = S.reply?.id || null, l = chosen.list.map((x, i) => prepare(x, i ? null : cap || null, i ? null : re)); chosen = null; S.reply = null; replyBar(); $('#sheet').close(); l.forEach(upload); log(); },
+  story() { const v = $('#sx').value.trim(); if (!v) { toast('Écrivez quelques mots'); return $('#sx').focus(); } const id = crypto.randomUUID(), m = { id, to: { k: 'status', id: S.me.id }, body: v, bg: color }; wait.set(id, m); $('#sheet').close(); if (S.tab !== 'status') A.tab('status'); return publish(m); },
+  async sreply() {
+    const v = $('#sr').value.trim(), x = storyItems()[story.n]; if (!v || !x) return; const about = x.body ? `« ${x.body.length > 60 ? x.body.slice(0, 60) + '…' : x.body} »` : isVideo(x) ? '(vidéo)' : '(photo)';
+    const c = await run(sb.rpc('start_direct', { p_other: x.user_id })); await run(sb.from('messages').insert({ id: crypto.randomUUID(), conversation_id: c, sender_id: S.me.id, body: `Réponse à votre statut ${about}\n${v}` }));
+    if ($('#sr')) { $('#sr').value = ''; $('#sr').blur(); } holdStory(false); toast('Réponse envoyée'); soonRefresh();
+  },
+  async channel() { const n = $('#kn').value.trim(); if (!n) { toast('Donnez un nom au canal'); return $('#kn').focus(); } const id = await run(sb.rpc('create_channel', { p_name: n, p_description: $('#kd').value })); $('#sheet').close(); S.cq = ''; await A.chan(id); toast('Canal créé'); },
+  async savechan() { const n = $('#kn').value.trim(); if (!n) { toast('Donnez un nom au canal'); return $('#kn').focus(); } await run(sb.from('channels').update({ name: n, description: $('#kd').value.trim() || null }).eq('id', S.chan)); $('#sheet').close(); await loadChans(); feed(); toast('Canal enregistré'); },
+  post() { const v = $('#txt').value.trim(); if (!v) return; const id = crypto.randomUUID(), m = { id, to: { k: 'chan', id: S.chan }, body: v }; wait.set(id, m); $('#txt').value = ''; grow(); $('#feed').scrollTop = 0; return publish(m); },
   async phone() { phone = $('#tel').value.trim(); const p = phone.replace(/[^\d+]/g, '').replace(/^00/, '+'); if (!/^\+\d{8,15}$/.test(p)) return toast('Commencez par l’indicatif, par exemple +33'); await run(sb.auth.signInWithOtp({ phone: p })); A.step('code'); },
   async code() { const token = $('#otp').value; if (token.length < 6) return toast('Le code contient six chiffres'); await run(sb.auth.verifyOtp({ phone: phone.replace(/[^\d+]/g, '').replace(/^00/, '+'), token, type: 'sms' })); },
   async profile() {
@@ -445,9 +598,9 @@ const busy = new WeakSet();
 async function guard(el, fn) { if (busy.has(el)) return; busy.add(el); try { await fn(); } catch (e) { toast(explain(e)); } finally { busy.delete(el); } }
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) guard(b, () => A[b.dataset.a](b.dataset.v)); else if (e.target.id === 'sheet') e.target.close(); });
 document.addEventListener('submit', e => { e.preventDefault(); const f = e.target.dataset.f; if (f === 'send') F.send(); else guard(e.target, F[f]); });
-document.addEventListener('keydown', e => { if (e.target.id === 'txt' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover:hover)').matches) { e.preventDefault(); F.send(); } });
+document.addEventListener('keydown', e => { if (story && e.target.id !== 'sr' && !$('#sheet').open && /^Arrow(Left|Right)$/.test(e.key)) return stepStory(e.key === 'ArrowRight' ? 1 : -1); if (e.target.id === 'txt' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover:hover)').matches) { e.preventDefault(); e.target.form.requestSubmit(); } });
 document.addEventListener('change', e => { if (e.target.closest('#pk')) { const p = [...contacts(), ...picked.values()].find(x => x.id === e.target.value); e.target.checked ? picked.set(p.id, p) : picked.delete(p.id); } });
-document.addEventListener('input', e => { if (e.target.id === 'q') { S.q = e.target.value; rows(); } if (e.target.id === 'txt') { grow(); if (e.target.value.trim()) typed(); } if (e.target.id === 'otp') e.target.value = e.target.value.replace(/\D/g, ''); });
+let cqT; document.addEventListener('input', e => { if (e.target.id === 'cq') { S.cq = e.target.value; crows(); clearTimeout(cqT); cqT = setTimeout(loadChans, 300); } if (e.target.id === 'q') { S.q = e.target.value; rows(); } if (e.target.id === 'txt') { grow(); if (e.target.value.trim()) typed(); } if (e.target.id === 'otp') e.target.value = e.target.value.replace(/\D/g, ''); });
 
 /* ---------- Démarrage ---------- */
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; });
@@ -455,6 +608,7 @@ addEventListener('appinstalled', () => { installer = null; toast('Break est inst
 navigator.serviceWorker?.register('/sw.js').catch(() => {});
 const q = new URLSearchParams(location.search);
 if (/^[a-z0-9_]{3,24}$/.test(q.get('u') || '')) { store.set('invite', q.get('u')); history.replaceState(null, '', '/'); }
+if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.get('c') || '')) { store.set('canal', q.get('c')); history.replaceState(null, '', '/'); }
 if (q.get('error')) { history.replaceState(null, '', '/'); setTimeout(() => toast('La connexion n’a pas abouti, réessayez'), 300); }
 auth();
 // Pas d'appel à Supabase dans le rappel lui-même : la bibliothèque y tient un verrou.

@@ -1,5 +1,5 @@
 -- Imite le strict nécessaire de Supabase pour tester sur un PostgreSQL ordinaire. Ne jamais appliquer au vrai projet.
-create role anon; create role authenticated;
+create role anon; create role authenticated; create role service_role;
 create schema auth; create schema realtime;
 create table auth.users (id uuid primary key, raw_user_meta_data jsonb default '{}');
 create function auth.uid() returns uuid language sql stable as $$ select nullif(current_setting('test.uid', true), '')::uuid $$;

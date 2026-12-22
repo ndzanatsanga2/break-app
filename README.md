@@ -2,7 +2,7 @@
 
 Messagerie instantanée installable (PWA) : discussions, groupes, statuts, canaux, appels vidéo, gros fichiers.
 
-**État : étape 3 en cours.** Comptes, discussions à deux, groupes et messages en temps réel fonctionnent avec Supabase, ainsi que l'envoi de photos, vidéos et fichiers jusqu'à 5 Go sur Cloudflare R2 (compartiment privé `break-fichiers`, fonction `supabase/functions/fichiers`, secrets `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` ; plafonds de 20 Go par personne et par jour et 100 Go en tout dans `start_upload`). À faire : nettoyer les fichiers d'un groupe quand il disparaît. La connexion se fait avec Google ; les SMS restent à activer. Statuts, canaux et appels sont visibles dans la démonstration, à l'adresse `/demo/`, où tout est simulé.
+**État : étapes 1 à 4 faites ; restent les appels.** Comptes, discussions à deux, groupes et messages en temps réel fonctionnent avec Supabase, ainsi que l'envoi de photos, vidéos et fichiers jusqu'à 5 Go sur Cloudflare R2 (compartiment privé `break-fichiers`, fonction `supabase/functions/fichiers`, secrets `R2_ENDPOINT`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` ; plafonds de 20 Go par personne et par jour et 100 Go en tout dans `start_upload`). La connexion se fait avec Google ; les SMS restent à activer. Statuts de 24 heures et canaux publics fonctionnent aussi ; toutes les heures, une tâche de la base (`break-menage`) efface les fichiers expirés ou orphelins. Les appels sont visibles dans la démonstration, à l'adresse `/demo/`, où tout est simulé.
 
 ## Lancer en local
 

@@ -104,3 +104,58 @@ select set_config('test.uid', :B, false);
 select pg_temp.ok((select count(*) = 0 from public.uploads), 'B ne voit pas les envois de A');
 reset role; set role anon;
 select pg_temp.refuse(format('select public.start_upload(%L, 1, ''a/b'')', :'f'), 'visiteur envoie un fichier');
+-- Statuts : A et B ont une discussion ouverte par A. C connaît A mais A ne lui a jamais parlé.
+reset role; set role authenticated; select set_config('test.uid', :C, false);
+select public.start_direct(:A) as ca \gset
+select set_config('test.uid', :A, false);
+select :A || '/' || :A || '/eeeeeeee-0000-4000-8000-000000000005.mp4' as sf \gset
+select public.start_upload(:'sf', 10, 'video/mp4');
+insert into public.statuses (user_id, file_path, file_name, file_type, file_size) values (:A, :'sf', 'a.mp4', 'video/mp4', 10);
+insert into public.statuses (user_id, body, bg) values (:A, 'Coucou', '#E0315B') returning id as st \gset
+select pg_temp.refuse(format('insert into public.statuses (user_id, body) values (%L, ''x'')', :B), 'publier un statut au nom d’un autre');
+select pg_temp.refuse(format('insert into public.statuses (user_id, body, expires_at) values (%L, ''x'', now() + interval ''1 year'')', :A), 'statut qui dure plus de 24 h');
+select pg_temp.refuse(format('insert into public.statuses (user_id, file_path, file_name, file_type, file_size) values (%L, %L, ''a'', ''video/mp4'', 9)', :A, :'f'), 'statut avec un fichier de discussion');
+select set_config('test.uid', :B, false);
+select pg_temp.ok((select count(*) = 2 from public.status_feed()), 'B voit les statuts de A');
+insert into public.status_views (status_id, user_id) values (:'st', :B);
+select pg_temp.ok((select count(*) = 1 from public.status_feed() where seen and views is null), 'statut marqué comme vu, vues cachées');
+select pg_temp.ok((select count(*) = 2 from public.readable_files(array[:'sf', :'sf' || '.jpg', 'x', null])), 'B ouvre la vidéo du statut et son aperçu');
+delete from public.statuses;
+select set_config('test.uid', :C, false);
+select pg_temp.ok((select count(*) = 0 from public.status_feed()) and (select count(*) = 0 from public.readable_files(array[:'sf'])), 'C ne voit pas les statuts de A sans que A lui ait écrit');
+select pg_temp.refuse(format('insert into public.status_views (status_id, user_id) values (%L, %L)', :'st', :C), 'C marque un statut invisible');
+select set_config('test.uid', :A, false);
+select pg_temp.ok((select views = 1 from public.status_feed() where id = :'st'), 'A voit le nombre de vues, B n’a rien pu effacer');
+insert into public.messages (conversation_id, sender_id, body) values (:'ca', :A, 'Oui ?');
+select set_config('test.uid', :C, false);
+select pg_temp.ok((select count(*) = 2 from public.status_feed()), 'C les voit une fois que A lui a écrit');
+-- Canaux
+select set_config('test.uid', :A, false);
+select public.create_channel(' Actus ', '') as ch \gset
+insert into public.posts (channel_id, body) values (:'ch', 'Première') returning id as po \gset
+select set_config('test.uid', :C, false);
+select pg_temp.ok((select count(*) = 1 from public.channel_list('act') where not mine and not following), 'C découvre le canal');
+insert into public.channel_follows (channel_id, user_id) values (:'ch', :C); insert into public.post_likes (post_id, user_id) values (:'po', :C);
+select pg_temp.ok((select followers = 1 and following and unread = 0 from public.channel_list()), 'C suit le canal');
+select pg_temp.refuse(format('insert into public.posts (channel_id, body) values (%L, ''x'')', :'ch'), 'publier dans le canal d’un autre');
+select pg_temp.refuse(format('select public.start_upload(%L, 1, ''a/b'')', :'ch' || '/' || :C || '/eeeeeeee-0000-4000-8000-000000000006.jpg'), 'déposer un fichier dans le canal d’un autre');
+delete from public.posts; delete from public.channels; update public.channels set name = 'Pris';
+select set_config('test.uid', :B, false);
+select pg_temp.ok((select count(*) = 0 from public.channel_follows), 'la liste des abonnés est privée');
+select pg_temp.refuse('select * from public.expired_files()', 'lancer le ménage sans être le serveur');
+select set_config('test.uid', :A, false);
+select pg_temp.refuse(format('insert into public.channel_follows (channel_id, user_id) values (%L, %L)', :'ch', :A), 'suivre son propre canal');
+insert into public.posts (channel_id, body, file_path, file_name, file_type, file_size) values (:'ch', 'Deux', :'ch' || '/' || :A || '/eeeeeeee-0000-4000-8000-000000000007.jpg', 'a.jpg', 'image/jpeg', 3);
+select pg_temp.ok((select count(*) = 2 and max(likes) = 1 from public.channel_posts(:'ch')) and (select name = 'Actus' from public.channels), 'publications et j’aime comptés, canal intact');
+select set_config('test.uid', :C, false);
+select pg_temp.ok((select count(*) = 1 from public.channel_posts(:'ch') where liked), 'C retrouve son j’aime');
+reset role;
+select pg_temp.ok((select count(*) = 1 from realtime.messages where event = 'channel' and topic = 'user:' || :C) and (select count(*) = 2 from realtime.messages where event = 'status' and topic = 'user:' || :B) and (select count(*) = 0 from realtime.messages where event = 'status' and topic = 'user:' || :C), 'seuls les bons contacts et abonnés sont prévenus');
+update public.statuses set expires_at = now() - interval '1 second';
+select set_config('test.uid', :B, false); set role authenticated;
+select pg_temp.ok((select count(*) = 0 from public.statuses) and (select count(*) = 0 from public.readable_files(array[:'sf'])), 'un statut expiré disparaît, sa vidéo aussi');
+reset role; update public.uploads set created_at = now() - interval '26 hours' where path = :'sf';
+set role service_role; select pg_temp.ok((select array_agg(x) = array[:'sf'] from public.expired_files() x), 'le ménage ne vise que le fichier expiré');
+select public.files_removed(array[:'sf']); select pg_temp.ok((select count(*) = 0 from public.expired_files()), 'ménage terminé');
+reset role; set role anon;
+select pg_temp.refuse('select * from public.channels', 'visiteur lit les canaux');

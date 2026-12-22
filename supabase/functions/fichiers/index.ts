@@ -1,5 +1,5 @@
 // Fichiers sur Cloudflare R2. Les clés restent ici ; le navigateur ne reçoit que des adresses temporaires.
-// Chemin : <discussion>/<expéditeur>/<fichier>.<ext> ; l'aperçu d'une vidéo ajoute « .jpg ».
+// Chemin : <discussion | canal | moi>/<expéditeur>/<fichier>.<ext> ; l'aperçu d'une vidéo ajoute « .jpg ».
 import { AwsClient } from 'npm:aws4fetch@1.0.20';
 import { createClient } from 'npm:@supabase/supabase-js@2.121.0';
 
@@ -22,28 +22,40 @@ async function call(method: string, path: string, q = '', init: { body?: string;
   const r = await r2.fetch(BASE + path + q, { method, ...init });
   return { ok: r.ok, status: r.status, size: Number(r.headers.get('content-length')), text: method === 'HEAD' ? '' : await r.text() };
 }
+async function erase(path: string) {
+  for (const p of [path, path + '.jpg']) { const r = await call('DELETE', p); if (!r.ok && r.status !== 404) throw new Error('delete ' + r.status); }
+}
+// Ménage horaire. Sans connexion : la base seule décide de ce qui est périmé, l'appelant n'a aucun choix.
+async function sweep() {
+  const db = createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: { persistSession: false } });
+  const { data, error } = await db.rpc('expired_files'); if (error) throw error;
+  const done: string[] = [];
+  for (const p of (data ?? []) as string[]) if (PATH.test(p)) try { await erase(p); done.push(p); } catch (e) { console.error('menage', (e as Error).message); }
+  if (done.length) { const { error } = await db.rpc('files_removed', { p_paths: done }); if (error) throw error; }
+  return json({ ok: true });
+}
 
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: CORS });
   try {
+    const b = await req.json();
+    if (b.action === 'sweep') return await sweep();
     const auth = req.headers.get('Authorization') ?? '';
     const db = createClient(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'), { global: { headers: { Authorization: auth } }, auth: { persistSession: false } });
     const { data: { user } } = await db.auth.getUser(auth.replace(/^Bearer /i, ''));
     if (!user) throw new Refus('Connexion requise', 401);
-    const b = await req.json();
     const uploadId = () => { if (!/^[\w.~+/=-]{8,2000}$/.test(b.uploadId ?? '')) throw new Refus('Envoi inconnu'); return encodeURIComponent(b.uploadId); };
 
-    // Lecture : seulement les discussions visibles par cette personne (règles de la base).
+    // Lecture : la base dit quels fichiers cette personne peut ouvrir.
     if (b.action === 'get') {
-      const paths = [...new Set<string>(b.paths ?? [])].filter(p => PATH.test(p)).slice(0, 200), ids = [...new Set(paths.map(p => p.split('/')[0]))];
-      const { data, error } = await db.from('conversations').select('id').in('id', ids); if (error) throw error;
-      const mine = new Set(data.map(c => c.id)), urls: Record<string, string> = {};
+      const { data, error } = await db.rpc('readable_files', { p_paths: [...new Set<string>(b.paths ?? [])].slice(0, 200) }); if (error) throw error;
+      const urls: Record<string, string> = {};
       const q: Record<string, string> = b.name ? { 'response-content-disposition': `attachment; filename*=UTF-8''${encodeURIComponent(String(b.name).slice(0, 255)).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase())}` } : {};
-      for (const p of paths) if (mine.has(p.split('/')[0])) urls[p] = await presign('GET', p, q, 4 * 3600);
+      for (const p of data as string[]) urls[p] = await presign('GET', p, q, 4 * 3600);
       return json({ urls });
     }
 
-    // Écriture : seulement son propre dossier, dans une discussion dont on est membre.
+    // Écriture : seulement son propre dossier ; start_upload vérifie la discussion ou le canal.
     const path = String(b.path ?? ''), m = path.match(PATH);
     if (!m || m[2] !== user.id) throw new Refus('Fichier refusé', 403);
     if (b.action === 'start') {
@@ -77,7 +89,7 @@ Deno.serve(async req => {
     }
     if (b.action === 'remove') {
       if (b.uploadId) await call('DELETE', path, '?uploadId=' + uploadId());
-      for (const p of [path, path + '.jpg']) { const r = await call('DELETE', p); if (!r.ok && r.status !== 404) throw new Error('delete ' + r.status); }
+      await erase(path);
       const { error } = await db.rpc('end_upload', { p_path: path }); if (error) throw error;
       return json({ ok: true });
     }
