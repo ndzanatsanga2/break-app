@@ -79,12 +79,12 @@ async function signedIn(uid) {
 }
 async function enter() {
   $('#auth').hidden = true; $('#app').hidden = false; draw();
-  await refresh(); listen(); invite();
+  await refresh(); listen(); invite(); syncPush();
 }
 function signedOut() { opening = null; ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); if (call) endCall(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
 // Lien d'invitation : https://…/?u=identifiant, gardé pendant la connexion.
 const store = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
-function invite() { const c = store.get('canal'); if (c) { store.set('canal', null); return A.chan(c); } const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
+function invite() { const m = store.get('ouvrir'); if (m) { store.set('ouvrir', null); if (conv(m)) return openChat(m); } const c = store.get('canal'); if (c) { store.set('canal', null); return A.chan(c); } const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
 
 /* ---------- Données ---------- */
 async function all(make) { const out = []; for (let i = 0; ; i += 1000) { const r = await run(make().range(i, i + 999)); out.push(...r); if (r.length < 1000) return out; } }
@@ -95,7 +95,7 @@ async function refresh() {
     const [convs, mem] = await Promise.all([run(sb.rpc('my_conversations')), all(() => sb.from('members').select('conversation_id,user_id,role,last_read_at,profiles(name,handle,avatar_url)').order('conversation_id').order('user_id'))]);
     if (S.me?.id !== who) return;
     S.convs = convs; S.mem = new Map(); mem.forEach(m => { if (!S.mem.has(m.conversation_id)) S.mem.set(m.conversation_id, []); S.mem.get(m.conversation_id).push({ ...m.profiles, id: m.user_id, role: m.role, read: m.last_read_at }); });
-    S.ready = true;
+    if (!S.ready) { S.ready = true; nudge(); }
     if (S.chat && !conv(S.chat)) { S.chat = null; stopRoom(); toast('Vous ne faites plus partie de cette discussion'); draw(); }
     else { rail(); if (S.tab === 'chats') rows(); head(); log(true); }
   } catch (e) { if (!S.ready) { S.failed = true; if ($('#rows')) rows(); } }
@@ -125,6 +125,7 @@ async function load(cid, older) {
 const quotes = new Map();
 async function readNow() {
   const c = conv(S.chat); if (!c || S.tab !== 'chats' || document.hidden) return;
+  unnote('m:' + c.id);
   if (c.unread > 0) { c.unread = 0; rail(); rows(); try { await run(sb.rpc('mark_read', { p_conversation: c.id })); } catch { soonRefresh(); } }
 }
 
@@ -162,15 +163,15 @@ const TABS = [['chats', 'message-circle', 'Discussions'], ['status', 'circle-das
 function draw() { rail(); list(); pane(); }
 function rail() {
   const nb = { chats: S.convs.filter(c => c.unread > 0 && !c.muted).length, status: groups().filter(g => g.items.some(x => !x.seen)).length, channels: (S.chans || []).filter(c => c.unread > 0).length };
-  const u = nb.chats; document.title = u ? `(${u}) Break` : 'Break';
+  const u = nb.chats; navigator.setAppBadge?.(u)?.catch(() => {}); document.title = u ? `(${u}) Break` : 'Break';
   $('#rail').innerHTML = `<div class="logo">${logo()}</div>` + TABS.map(([k, i, l]) => `<button data-a="tab" data-v="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>${I(i)}<span>${l}</span>${nb[k] ? `<span class="n" aria-label="${nb[k]} à voir">${nb[k]}</span>` : ''}</button>`).join('') +
     `<button class="me" data-a="tab" data-v="settings" ${S.tab === 'settings' ? 'aria-current="page"' : ''}>${av(S.me.name, S.me.avatar_url, S.me.id, 'mini')}<span>Profil</span></button>`;
 }
 function list() {
   const h = (t, b = '') => `<div class="head"><h2>${t}</h2>${b}</div>`;
-  if (S.tab === 'chats') { $('#list').innerHTML = h('Discussions', ib('plus', 'new', 'Nouvelle discussion')) + `<div class="find">${I('search')}<input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher" value="${esc(S.q)}"></div><div class="chips">${[['all', 'Toutes'], ['new', 'Non lues'], ['grp', 'Groupes']].map(([k, l]) => `<button data-a="filter" data-v="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join('')}</div><div class="body" id="rows"></div>`; return rows(); }
+  if (S.tab === 'chats') { $('#list').innerHTML = h('Discussions', ib('plus', 'new', 'Nouvelle discussion')) + `<div class="find">${I('search')}<input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher" value="${esc(S.q)}"></div><div class="chips">${[['all', 'Toutes'], ['new', 'Non lues'], ['grp', 'Groupes']].map(([k, l]) => `<button data-a="filter" data-v="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join('')}</div><div id="nudge"></div><div class="body" id="rows"></div>`; nudge(); return rows(); }
   if (S.tab === 'settings') return void ($('#list').innerHTML = h('Profil') + `<div class="body"><div class="it">${av(S.me.name, S.me.avatar_url, S.me.id, 'av xl')}<span><b style="font-size:20px">${esc(S.me.name)}</b><span class="sub">@${esc(S.me.handle)}</span></span></div>
-    ${[['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], ['settings', 'edit', 'Modifier mon profil', 'Nom et identifiant'], ['monitor-smartphone', 'install', 'Installer Break', 'Sur téléphone, tablette et ordinateur'], ['eye', 'demo', 'Voir la démonstration', 'Avec des personnes fictives']].map(([i, a, t, d]) => `<button class="it" data-a="${a}"><span class="ib" style="background:var(--soft)">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub">${d}</span></span></button>`).join('')}
+    ${[['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], [pushed() ? 'bell' : 'bell-off', 'notif', 'Notifications', pushed() ? 'Activées sur cet appareil' : 'Désactivées sur cet appareil'], ['settings', 'edit', 'Modifier mon profil', 'Nom et identifiant'], ['monitor-smartphone', 'install', 'Installer Break', 'Sur téléphone, tablette et ordinateur'], ['eye', 'demo', 'Voir la démonstration', 'Avec des personnes fictives']].map(([i, a, t, d]) => `<button class="it" data-a="${a}"><span class="ib" style="background:var(--soft)">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub">${d}</span></span></button>`).join('')}
     <button class="it miss" data-a="logout"><span class="ib">${I('log-out')}</span><b>Se déconnecter</b></button></div>`);
   if (S.tab === 'status') return void ($('#list').innerHTML = h('Statuts', ib('type', 'newstory', 'Statut texte') + ib('camera', 'storyfile', 'Photo ou vidéo')) + `<div class="body">${stsHTML()}</div>`);
   if (S.tab === 'channels') { $('#list').innerHTML = h('Canaux', ib('plus', 'newchan', 'Créer un canal')) + `<div class="find">${I('search')}<input id="cq" type="search" placeholder="Chercher un canal" aria-label="Chercher un canal" value="${esc(S.cq)}"></div><div class="body" id="crows"></div>`; return crows(); }
@@ -488,6 +489,38 @@ async function loadPosts(id, older) {
   const c = chanOf(id); if (c?.unread > 0 && !document.hidden && !S.loadFail) { c.unread = 0; rail(); crows(); run(sb.rpc('read_channel', { p_channel: id })).catch(() => {}); }
 }
 
+/* ---------- Notifications ---------- */
+const mem = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const canPush = () => 'Notification' in window && 'PushManager' in window && !!navigator.serviceWorker;
+const pushed = () => canPush() && Notification.permission === 'granted' && mem.get('notif') === 'oui';
+const unnote = tag => navigator.serviceWorker?.ready?.then(r => r.getNotifications({ tag })).then(l => l.forEach(n => n.close())).catch(() => {});
+// Break est ouvert : les notifications d'appels finis n'ont plus d'utilité.
+const unnoteCalls = () => navigator.serviceWorker?.ready?.then(r => r.getNotifications()).then(l => l.forEach(n => { if (/^a:/.test(n.tag) && S.calls?.some(c => 'a:' + c.id === n.tag && c.ended_at)) n.close(); })).catch(() => {});
+async function subscribePush() {
+  const { data, error } = await sb.functions.invoke('notifier', { body: { action: 'key' } }); if (error) throw { message: 'fetch' };
+  const key = Uint8Array.from(atob(data.key.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)), reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription(); const old = sub?.options?.applicationServerKey;
+  if (old && String(new Uint8Array(old)) !== String(key)) { await sub.unsubscribe(); sub = null; }
+  sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  const j = sub.toJSON(); await run(sb.rpc('save_push', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth }));
+}
+async function pushOn() {
+  if (!canPush()) return apple && !installed() ? sheet('Installez d’abord Break', '<p>Sur iPhone, les notifications marchent seulement quand Break est sur l’écran d’accueil.</p><p>Dans <b>Safari</b>, touchez Partager puis <b>Sur l’écran d’accueil</b>. Ouvrez ensuite Break avec sa nouvelle icône et revenez ici.</p><button class="b" data-a="close">D’accord</button>') : toast('Ce navigateur ne propose pas les notifications');
+  // La demande doit suivre directement le toucher, sinon l'iPhone la refuse.
+  if (await Notification.requestPermission() !== 'granted') { nudge(); return sheet('Notifications bloquées', '<p>Autorisez Break dans les réglages de notifications du téléphone ou du navigateur, puis réessayez.</p><button class="b" data-a="close">D’accord</button>'); }
+  await subscribePush(); mem.set('notif', 'oui'); toast('Notifications activées'); if (S.tab === 'settings') list(); nudge();
+}
+// À chaque ouverture : l'adresse de l'appareil peut changer, ou le compte.
+const syncPush = () => { if (pushed()) subscribePush().catch(() => {}); };
+async function forgetPush() { try { const s = canPush() && await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription(); if (s) { await run(sb.rpc('drop_push', { p_endpoint: s.endpoint })); await s.unsubscribe(); } } catch {} }
+function nudge() {
+  const o = $('#nudge'); if (!o) return; const show = S.convs.length && !mem.get('notif') && (canPush() ? Notification.permission !== 'denied' : apple && !installed());
+  o.innerHTML = show ? `<div class="nudge">${I('bell')}<span class="grow">Soyez prévenu des messages et des appels, même quand Break est fermé.</span><button class="follow" data-a="pushon">Activer</button>${ib('x', 'pushlater', 'Plus tard')}</div>` : '';
+}
+navigator.serviceWorker?.addEventListener('message', e => { const id = /[?&]m=([0-9a-f-]{36})/.exec(e.data?.open || '')?.[1]; if (!id) return; if (S.me && S.ready) { if (!call && conv(id) && S.chat !== id) { document.querySelectorAll('dialog[open]').forEach(d => d.close()); openChat(id); } } else store.set('ouvrir', id); });
+
 /* ---------- Appels ---------- */
 const CAM = { resolution: { width: 1280, height: 720, frameRate: 30 } }, RING = 45;
 let call = null; // { id, conv, video, state: 'in' | 'out' | 'live', room, t0 }
@@ -498,7 +531,7 @@ let callTurn = 0;
 async function loadCalls() {
   const who = S.me?.id, me = ++callTurn; if (!who) return;
   try { const l = await run(sb.rpc('my_calls')); if (S.me?.id !== who || me !== callTurn) return; S.calls = l; S.callsFail = false; } catch { S.callsFail = !S.calls; }
-  if (S.calls && !S.callsFail) watchCalls(); if (S.tab === 'calls') callRows(); onCallBar();
+  if (S.calls && !S.callsFail) watchCalls(); if (!document.hidden) unnoteCalls(); if (S.tab === 'calls') callRows(); onCallBar();
 }
 // Fait sonner un appel entrant, ou ferme l'écran si l'appel a pris fin ou été décroché ailleurs.
 function watchCalls() {
@@ -574,7 +607,7 @@ async function enterCall(body) {
 }
 function hangUp() { const id = call?.id; endCall(); if (id) return run(sb.rpc('leave_call', { p_call: id })).then(loadCalls); }
 function endCall() {
-  const c = call; call = null; ring(false); if (!c) return; clearTimeout(c.timer); clearInterval(c.ping); clearInterval(c.tick);
+  const c = call; call = null; ring(false); if (!c) return; if (c.id && c.state !== 'in') unnote('a:' + c.id); clearTimeout(c.timer); clearInterval(c.ping); clearInterval(c.tick);
   c.room?.disconnect(); document.querySelectorAll('audio[data-call]').forEach(e => e.remove()); $('#call').close(); $('#call').innerHTML = ''; awake(); onCallBar();
 }
 function drawCall() {
@@ -662,6 +695,8 @@ const A = {
   async ccam() { const p = call.room.localParticipant; try { await p.setCameraEnabled(!p.isCameraEnabled, CAM); } catch { toast('Caméra indisponible, vérifiez l’autorisation'); } controls(); tiles(); },
   async cflip() { const t = call.room.localParticipant.getTrackPublication('camera')?.track; if (!t) return; call.back = !call.back; try { await t.restartTrack({ ...CAM, facingMode: call.back ? 'environment' : 'user' }); } catch { call.back = !call.back; toast('Pas d’autre caméra'); } tiles(); },
   async cshare() { const p = call.room.localParticipant; try { await p.setScreenShareEnabled(!p.isScreenShareEnabled); } catch (e) { if (e?.name !== 'NotAllowedError') throw e; } controls(); tiles(); },
+  async notif() { if (!pushed()) return pushOn(); await forgetPush(); mem.set('notif', 'non'); list(); toast('Notifications désactivées'); },
+  pushlater() { mem.set('notif', 'plus-tard'); nudge(); }, pushon: () => pushOn(),
   story: openStory, sprev: () => stepStory(-1), snext: () => stepStory(1), sclose: () => $('#story').close(), ssound() { const v = $('#story video'); if (v) { v.muted = !v.muted; toast(v.muted ? 'Son coupé' : 'Son activé'); } },
   color(v) { color = v; $('#sx').style.background = v; document.querySelectorAll('.sw button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); },
   storyfile: () => pick('image/*,video/*', false, { k: 'status', id: S.me.id }),
@@ -703,7 +738,7 @@ const A = {
   async download(id) { const m = msgOf(id), a = document.createElement('a'); $('#sheet').close(); a.href = m.file_r2 ? (await r2('get', { paths: [m.file_path], name: m.file_name })).urls[m.file_path] : (await run(box.createSignedUrl(m.file_path, 300, { download: m.file_name }))).signedUrl; a.rel = 'noopener'; a.click(); },
  copy: () => copy(`${location.origin}/?u=${S.me.handle}`, 'Lien d’invitation copié'),
   demo() { location.href = '/demo/'; }, async doinstall() { const i = installer; installer = null; $('#sheet').close(); if (i) await i.prompt(); },
-  async logout() { await sb.auth.signOut({ scope: 'local' }); },
+  async logout() { await Promise.race([forgetPush(), nap(3000)]); await sb.auth.signOut({ scope: 'local' }); },
 };
 const F = {
   sendfiles() { if (!chosen || !still(chosen.to)) return $('#sheet').close(); if (chosen.to.k !== 'chat') { const cap = $('#cap').value.trim(), l = chosen.list.map((x, i) => prepare(x, i ? null : cap || null)); chosen = null; $('#sheet').close(); if (l[0].to.k === 'status' && S.tab !== 'status') A.tab('status'); return l.forEach(upload); } const cap = $('#cap').value.trim(), re = S.reply?.id || null, l = chosen.list.map((x, i) => prepare(x, i ? null : cap || null, i ? null : re)); chosen = null; S.reply = null; replyBar(); $('#sheet').close(); l.forEach(upload); log(); },
@@ -753,6 +788,7 @@ if (navigator.serviceWorker) {
 const q = new URLSearchParams(location.search);
 if (/^[a-z0-9_]{3,24}$/.test(q.get('u') || '')) { store.set('invite', q.get('u')); history.replaceState(null, '', '/'); }
 if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.get('c') || '')) { store.set('canal', q.get('c')); history.replaceState(null, '', '/'); }
+if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.get('m') || '')) { store.set('ouvrir', q.get('m')); history.replaceState(null, '', '/'); }
 if (q.get('error')) { history.replaceState(null, '', '/'); setTimeout(() => toast('La connexion n’a pas abouti, réessayez'), 300); }
 auth(); window.breakReady = true;
 if (q.get('r')) history.replaceState(null, '', '/');

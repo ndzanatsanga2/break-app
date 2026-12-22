@@ -1,8 +1,8 @@
 // L'application s'ouvre depuis le téléphone, sans attendre le réseau ; la nouvelle version s'installe en arrière-plan.
 // VERSION est l'empreinte des fichiers : lancer tools/version.sh avant chaque mise en ligne.
-const VERSION = '1dd7ec497b54';
+const VERSION = 'd884dca3534b';
 const CACHE = 'break-app-' + VERSION, EXTRA = 'break-extra';
-const SHELL = ['/', '/boot.js', '/style.css', '/icons.js', '/config.js', '/app.js', '/vendor/supabase-2.121.0.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png',
+const SHELL = ['/', '/boot.js', '/style.css', '/icons.js', '/config.js', '/app.js', '/vendor/supabase-2.121.0.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/badge-96.png',
   '/fonts/figtree-latin-wght-normal.woff2', '/fonts/gabarito-latin-wght-normal.woff2', '/img/hero.jpg', '/img/i-appel.jpg', '/img/i-canal.jpg', '/img/i-groupe.jpg'];
 self.addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(CACHE); // tout ou rien : jamais un mélange de deux versions
@@ -24,3 +24,17 @@ self.addEventListener('fetch', e => {
     catch { return await caches.match(key).catch(() => null) || (page && await caches.match('/').catch(() => null)) || Response.error(); }
   })());
 });
+
+// Notification reçue, même application fermée.
+self.addEventListener('push', e => e.waitUntil((async () => {
+  let d; try { d = e.data.json(); } catch { d = { title: 'Break', body: 'Vous avez du nouveau', tag: 'break', url: '/' }; }
+  const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).some(c => c.visibilityState === 'visible');
+  // Break déjà à l'écran : rien à ajouter. Safari exige pourtant une notification à chaque envoi : on l'affiche et on la retire.
+  const safari = /safari/i.test(navigator.userAgent) && !/chrome|chromium|android/i.test(navigator.userAgent); if (open && !safari) return;
+  await self.registration.showNotification(d.title, { body: d.body, tag: d.tag, renotify: !open, silent: open, icon: '/icons/icon-192.png', badge: '/icons/badge-96.png', data: { url: d.url }, requireInteraction: d.kind === 'call', ...(open ? {} : { vibrate: d.kind === 'call' ? [400, 200, 400, 200, 400, 200, 400] : [200] }) });
+  if (open) (await self.registration.getNotifications({ tag: d.tag })).forEach(n => n.close());
+})()));
+self.addEventListener('notificationclick', e => { e.notification.close(); e.waitUntil((async () => {
+  const url = e.notification.data?.url || '/', l = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }), c = l.find(x => !new URL(x.url).pathname.startsWith('/demo'));
+  if (c) { try { await c.focus(); c.postMessage({ open: url }); return; } catch {} } await self.clients.openWindow(url);
+})()); });

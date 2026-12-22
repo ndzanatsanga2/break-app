@@ -157,3 +157,5 @@ a.b{text-decoration:none}#auth form{display:grid;gap:18px}#sheet form:not(.row){
 #tiles.many{inset:84px 12px 120px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(44%,300px),1fr));gap:10px}#tiles.many figure{border-radius:22px}#tiles .talk{box-shadow:inset 0 0 0 4px var(--mango)}#tiles .talk::after{content:"";position:absolute;inset:0;border:4px solid var(--mango);border-radius:inherit;pointer-events:none}#tiles.one .talk:not(.me)::after{display:none}
 @media(max-width:760px){.ctl button{width:52px;height:52px}#tiles.many figure:last-child:nth-child(odd){grid-column:1/-1}}
 #tiles video+.face{display:none}.ctl .end:hover{background:#F04A72}#call .ctl .yes:hover{background:#27B98A}
+
+.nudge{display:flex;align-items:center;gap:10px;margin:0 16px 10px;padding:10px 4px 10px 14px;border-radius:16px;background:var(--soft);font-size:14px;line-height:1.3}.nudge .follow{padding:0 12px}
