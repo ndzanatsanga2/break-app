@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Break</title>
+<meta name="description" content="Break, la messagerie pour discuter, s’appeler en vidéo et partager ses photos et vidéos en qualité d’origine.">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#43133B">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icons/apple-180.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="auth"></main>
+<div id="app" hidden>
+  <nav id="rail" aria-label="Navigation principale"></nav>
+  <section id="list" aria-label="Liste"></section>
+  <section id="pane" aria-label="Contenu"></section>
+</div>
+<dialog id="sheet"></dialog>
+<dialog id="call" class="full" aria-label="Appel"></dialog>
+<dialog id="story" class="full" aria-label="Statut"></dialog>
+<div id="toast" role="status"></div>
+<button id="review" data-a="review">Démo</button>
+<input type="file" id="pick" multiple hidden>
+<script src="icons.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
