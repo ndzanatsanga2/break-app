@@ -1,4 +1,4 @@
-{
+(function () { // fonction et non bloc : voir public/app.js
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const I = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[n] || ''}</svg>`;
@@ -235,4 +235,4 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e
 addEventListener('appinstalled', () => { installer = null; toast('Break est installé'); });
 navigator.serviceWorker?.register('/sw.js').catch(() => {});
 auth(); hash();
-}
+})();

@@ -1,6 +1,6 @@
 // L'application s'ouvre depuis le téléphone, sans attendre le réseau ; la nouvelle version s'installe en arrière-plan.
 // VERSION est l'empreinte des fichiers : lancer tools/version.sh avant chaque mise en ligne.
-const VERSION = '2f04c89511de';
+const VERSION = '1dd7ec497b54';
 const CACHE = 'break-app-' + VERSION, EXTRA = 'break-extra';
 const SHELL = ['/', '/boot.js', '/style.css', '/icons.js', '/config.js', '/app.js', '/vendor/supabase-2.121.0.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png',
   '/fonts/figtree-latin-wght-normal.woff2', '/fonts/gabarito-latin-wght-normal.woff2', '/img/hero.jpg', '/img/i-appel.jpg', '/img/i-canal.jpg', '/img/i-groupe.jpg'];
