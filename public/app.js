@@ -36,7 +36,7 @@ function explain(e) {
 const run = async p => { const { data, error } = await p; if (error) throw error; return data; };
 
 const sb = supabase.createClient(CONFIG.url, CONFIG.key, { auth: { flowType: 'pkce' } });
-const fresh = () => ({ me: null, tab: 'chats', chat: null, filter: 'all', q: '', convs: [], mem: new Map(), msgs: new Map(), more: new Map(), reply: null, typing: new Map(), online: new Set(), sts: null, chans: null, chan: null, posts: new Map(), postsMore: new Set(), cq: '' });
+const fresh = () => ({ me: null, tab: 'chats', chat: null, filter: 'all', q: '', convs: [], mem: new Map(), msgs: new Map(), more: new Map(), reply: null, typing: new Map(), online: new Set(), sts: null, chans: null, chan: null, posts: new Map(), postsMore: new Set(), cq: '', calls: null });
 let S = fresh(), step = 'hello', phone = '', providers = null, installer = null, live = null, room = null;
 
 /* ---------- Connexion ---------- */
@@ -79,7 +79,7 @@ async function enter() {
   $('#auth').hidden = true; $('#app').hidden = false; draw();
   await refresh(); listen(); invite();
 }
-function signedOut() { opening = null; ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
+function signedOut() { opening = null; ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); if (call) endCall(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
 // Lien d'invitation : https://…/?u=identifiant, gardé pendant la connexion.
 const store = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
 function invite() { const c = store.get('canal'); if (c) { store.set('canal', null); return A.chan(c); } const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
@@ -133,6 +133,7 @@ async function listen() {
   live = sb.channel('user:' + S.me.id, { config: { private: true } })
     .on('broadcast', { event: 'message' }, ({ payload }) => onMessage(payload))
     .on('broadcast', { event: 'members' }, soonRefresh)
+    .on('broadcast', { event: 'call' }, () => loadCalls())
     .on('broadcast', { event: 'status' }, () => loadSts())
     .on('broadcast', { event: 'channel' }, ({ payload }) => { loadChans(); if (S.chan === payload.channel_id) loadPosts(S.chan); })
     .subscribe(s => { if (s === 'SUBSCRIBED') catchUp(); });
@@ -142,7 +143,7 @@ async function onMessage({ conversation_id: c, message_id: id }) {
   await refresh(); if (S.chat === c) readNow();
 }
 // Rattrape ce qui a été manqué (veille du téléphone, coupure).
-async function catchUp() { if (!S.me) return; loadSts(); loadChans(); if (S.chan) loadPosts(S.chan); await refresh(); if (S.chat) try { await load(S.chat); log(); readNow(); } catch {} }
+async function catchUp() { if (!S.me) return; loadSts(); loadChans(); if (S.chan) loadPosts(S.chan); await refresh(); loadCalls(); if (S.chat) try { await load(S.chat); log(); readNow(); } catch {} }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.me && !$('#app').hidden) catchUp(); });
 addEventListener('online', () => S.me && !$('#app').hidden && catchUp());
 function stopRoom() { if (room) sb.removeChannel(room); room = null; S.typing.clear(); S.online.clear(); }
@@ -156,7 +157,6 @@ let lastTyped = 0; const typed = () => { if (room && Date.now() - lastTyped > 20
 
 /* ---------- Écrans ---------- */
 const TABS = [['chats', 'message-circle', 'Discussions'], ['status', 'circle-dashed', 'Statuts'], ['channels', 'radio', 'Canaux'], ['calls', 'phone', 'Appels']];
-const LATER = { calls: ['appel', 'Appels', 'Appelez une personne ou un groupe, en audio ou en vidéo.'] };
 function draw() { rail(); list(); pane(); }
 function rail() {
   const nb = { chats: S.convs.filter(c => c.unread > 0 && !c.muted).length, status: groups().filter(g => g.items.some(x => !x.seen)).length, channels: (S.chans || []).filter(c => c.unread > 0).length };
@@ -168,11 +168,11 @@ function list() {
   const h = (t, b = '') => `<div class="head"><h2>${t}</h2>${b}</div>`;
   if (S.tab === 'chats') { $('#list').innerHTML = h('Discussions', ib('plus', 'new', 'Nouvelle discussion')) + `<div class="find">${I('search')}<input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher" value="${esc(S.q)}"></div><div class="chips">${[['all', 'Toutes'], ['new', 'Non lues'], ['grp', 'Groupes']].map(([k, l]) => `<button data-a="filter" data-v="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join('')}</div><div class="body" id="rows"></div>`; return rows(); }
   if (S.tab === 'settings') return void ($('#list').innerHTML = h('Profil') + `<div class="body"><div class="it">${av(S.me.name, S.me.avatar_url, S.me.id, 'av xl')}<span><b style="font-size:20px">${esc(S.me.name)}</b><span class="sub">@${esc(S.me.handle)}</span></span></div>
-    ${[['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], ['settings', 'edit', 'Modifier mon profil', 'Nom et identifiant'], ['monitor-smartphone', 'install', 'Installer Break', 'Sur téléphone, tablette et ordinateur'], ['eye', 'demo', 'Voir la démonstration', 'Avec les appels, à venir']].map(([i, a, t, d]) => `<button class="it" data-a="${a}"><span class="ib" style="background:var(--soft)">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub">${d}</span></span></button>`).join('')}
+    ${[['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], ['settings', 'edit', 'Modifier mon profil', 'Nom et identifiant'], ['monitor-smartphone', 'install', 'Installer Break', 'Sur téléphone, tablette et ordinateur'], ['eye', 'demo', 'Voir la démonstration', 'Avec des personnes fictives']].map(([i, a, t, d]) => `<button class="it" data-a="${a}"><span class="ib" style="background:var(--soft)">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub">${d}</span></span></button>`).join('')}
     <button class="it miss" data-a="logout"><span class="ib">${I('log-out')}</span><b>Se déconnecter</b></button></div>`);
   if (S.tab === 'status') return void ($('#list').innerHTML = h('Statuts', ib('type', 'newstory', 'Statut texte') + ib('camera', 'storyfile', 'Photo ou vidéo')) + `<div class="body">${stsHTML()}</div>`);
   if (S.tab === 'channels') { $('#list').innerHTML = h('Canaux', ib('plus', 'newchan', 'Créer un canal')) + `<div class="find">${I('search')}<input id="cq" type="search" placeholder="Chercher un canal" aria-label="Chercher un canal" value="${esc(S.cq)}"></div><div class="body" id="crows"></div>`; return crows(); }
-  $('#list').innerHTML = h(LATER[S.tab][1]) + `<div class="body"><div class="empty only-m"><img src="/img/i-${LATER[S.tab][0]}.jpg" alt=""><h3>Bientôt disponible</h3><p class="mut">${LATER[S.tab][2]}</p><a class="b sm" href="/demo/">Voir la démonstration</a></div><p class="mut only-d" style="padding:0 20px">Bientôt disponible.</p></div>`;
+  $('#list').innerHTML = h('Appels', ib('plus', 'newcall', 'Nouvel appel')) + '<div class="body" id="clog"></div>'; callRows();
 }
 const deleted = 'Message supprimé';
 function rows() {
@@ -190,13 +190,13 @@ function pane() {
   const c = S.tab === 'chats' && conv(S.chat), k = S.tab === 'channels' && chanOf(S.chan); $('#app').classList.toggle('open', !!(c || k));
   if (k) return chanPane(k);
   if (!c) {
-    const E = { status: ['groupe', 'Un moment, pendant 24 heures', 'Partagez une photo, une vidéo ou quelques mots avec les personnes à qui vous écrivez.', 'newstory', 'Ajouter un statut'], channels: ['canal', 'Faites passer le message', 'Un canal diffuse vos publications à tous ceux qui le suivent.', 'newchan', 'Créer un canal'] }[S.tab];
+    const E = { status: ['groupe', 'Un moment, pendant 24 heures', 'Partagez une photo, une vidéo ou quelques mots avec les personnes à qui vous écrivez.', 'newstory', 'Ajouter un statut'], channels: ['canal', 'Faites passer le message', 'Un canal diffuse vos publications à tous ceux qui le suivent.', 'newchan', 'Créer un canal'], calls: ['appel', 'Se voir, même de loin', 'Appelez une personne ou tout un groupe, en audio ou en vidéo.', 'newcall', 'Démarrer un appel'] }[S.tab];
     if (E) return void ($('#pane').innerHTML = `<div class="empty"><img src="/img/i-${E[0]}.jpg" alt=""><h2>${E[1]}</h2><p class="mut">${E[2]}</p><button class="b sm" data-a="${E[3]}">${E[4]}</button></div>`);
-    const [i, t, d] = LATER[S.tab] ? [LATER[S.tab][0], 'Bientôt disponible', LATER[S.tab][2]] : S.tab === 'settings' ? ['appel', 'Break, partout avec vous', 'Installez l’application pour la retrouver sur votre écran d’accueil.'] : ['groupe', 'Choisissez une discussion', 'Ou réunissez tout le monde dans un groupe.'];
-    return void ($('#pane').innerHTML = `<div class="empty"><img src="/img/i-${i}.jpg" alt=""><h2>${t}</h2><p class="mut">${d}</p>${LATER[S.tab] ? '<a class="b sm" href="/demo/">Voir la démonstration</a>' : S.tab === 'settings' ? '<button class="b sm" data-a="install">Installer</button>' : '<button class="b sm" data-a="newgroup">Créer un groupe</button>'}</div>`);
+    const [i, t, d] = S.tab === 'settings' ? ['appel', 'Break, partout avec vous', 'Installez l’application pour la retrouver sur votre écran d’accueil.'] : ['groupe', 'Choisissez une discussion', 'Ou réunissez tout le monde dans un groupe.'];
+    return void ($('#pane').innerHTML = `<div class="empty"><img src="/img/i-${i}.jpg" alt=""><h2>${t}</h2><p class="mut">${d}</p>${S.tab === 'settings' ? '<button class="b sm" data-a="install">Installer</button>' : '<button class="b sm" data-a="newgroup">Créer un groupe</button>'}</div>`);
   }
-  $('#pane').innerHTML = `<header class="bar">${ib('arrow-left', 'back', 'Retour').replace('"ib"', '"ib back"')}<button class="who" data-a="info" id="hd"></button>${ib('ellipsis-vertical', 'info', 'Infos')}</header><div id="log" tabindex="0" aria-label="Messages"></div><div id="rep"></div><form id="comp" data-f="send">${ib('paperclip', 'attach', 'Joindre une photo, une vidéo ou un fichier')}<textarea id="txt" rows="1" maxlength="8000" placeholder="Votre message" aria-label="Votre message"></textarea><button class="ib go" aria-label="Envoyer">${I('send')}</button></form>`;
-  head(); log();
+  $('#pane').innerHTML = `<header class="bar">${ib('arrow-left', 'back', 'Retour').replace('"ib"', '"ib back"')}<button class="who" data-a="info" id="hd"></button>${ib('phone', 'call', 'Appel audio', c.id)}${ib('video', 'vcall', 'Appel vidéo', c.id)}${ib('ellipsis-vertical', 'info', 'Infos')}</header><div id="oncall"></div><div id="log" tabindex="0" aria-label="Messages"></div><div id="rep"></div><form id="comp" data-f="send">${ib('paperclip', 'attach', 'Joindre une photo, une vidéo ou un fichier')}<textarea id="txt" rows="1" maxlength="8000" placeholder="Votre message" aria-label="Votre message"></textarea><button class="ib go" aria-label="Envoyer">${I('send')}</button></form>`;
+  head(); log(); onCallBar();
 }
 function head() {
   const c = conv(S.chat), o = $('#hd'); if (!c || !o) return;
@@ -316,7 +316,7 @@ function sender(m, x, on) {
 }
 // Garde l'écran allumé pendant un envoi, sinon le téléphone le suspend.
 let lock = null;
-async function awake() { const busy = [...ups.values()].some(m => m.pending); try { if (busy && !lock && !document.hidden) { lock = await navigator.wakeLock.request('screen'); lock.onrelease = () => { lock = null; }; } else if (!busy && lock) await lock.release(); } catch {} }
+async function awake() { const busy = [...ups.values()].some(m => m.pending) || !!call; try { if (busy && !lock && !document.hidden) { lock = await navigator.wakeLock.request('screen'); lock.onrelease = () => { lock = null; }; } else if (!busy && lock) await lock.release(); } catch {} }
 document.addEventListener('visibilitychange', awake);
 // Photo : réduite et réenregistrée, ce qui retire aussi le lieu de prise de vue. Vidéo : une image d'aperçu.
 const toBlob = (src, w, h, max) => new Promise((ok, no) => { const k = Math.min(1, max / Math.max(w, h)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k)); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(src, 0, 0, c.width, c.height); c.toBlob(b => b ? ok({ b, w: c.width, h: c.height }) : no(Error('image')), 'image/jpeg', .85); });
@@ -486,6 +486,134 @@ async function loadPosts(id, older) {
   const c = chanOf(id); if (c?.unread > 0 && !document.hidden && !S.loadFail) { c.unread = 0; rail(); crows(); run(sb.rpc('read_channel', { p_channel: id })).catch(() => {}); }
 }
 
+/* ---------- Appels ---------- */
+const CAM = { resolution: { width: 1280, height: 720, frameRate: 30 } }, RING = 45;
+let call = null; // { id, conv, video, state: 'in' | 'out' | 'live', room, t0 }
+let bearer = ''; // pour prévenir le serveur si la page se ferme pendant un appel
+const dur = s => s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min` : s >= 60 ? `${Math.floor(s / 60)} min ${s % 60 ? s % 60 + ' s' : ''}`.trim() : s + ' s';
+const clock = s => (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + String(Math.floor(s % 3600 / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+let callTurn = 0;
+async function loadCalls() {
+  const who = S.me?.id, me = ++callTurn; if (!who) return;
+  try { const l = await run(sb.rpc('my_calls')); if (S.me?.id !== who || me !== callTurn) return; S.calls = l; S.callsFail = false; } catch { S.callsFail = !S.calls; }
+  if (S.calls && !S.callsFail) watchCalls(); if (S.tab === 'calls') callRows(); onCallBar();
+}
+// Fait sonner un appel entrant, ou ferme l'écran si l'appel a pris fin ou été décroché ailleurs.
+function watchCalls() {
+  const c = call?.id && S.calls.find(x => x.id === call.id);
+  if (c && call.state === 'in' && (c.ended_at || c.joined || c.declined)) { endCall(); if (c.ended_at && !c.joined && !c.declined) toast('Appel manqué'); }
+  else if (c && call.state !== 'in' && c.ended_at) { const was = call.state; endCall(); toast(was === 'out' ? 'Pas de réponse' : 'Appel terminé'); }
+  const n = S.calls.find(x => !x.ended_at && x.started_by !== S.me.id && !x.joined && !x.declined && x.age < RING && conv(x.conversation_id) && !conv(x.conversation_id).muted);
+  if (!n || n.id === call?.id) return;
+  if (call) { if (call.told !== n.id) { call.told = n.id; toast(`${title(conv(n.conversation_id))} vous appelle aussi`); } return; }
+  call = { id: n.id, conv: n.conversation_id, video: n.video, state: 'in' }; drawCall(); ring(true);
+  call.timer = setTimeout(() => { if (call?.id === n.id && call.state === 'in') { endCall(); toast('Appel manqué'); } }, (RING - n.age) * 1000);
+}
+function callRows() {
+  const o = $('#clog'); if (!o) return;
+  if (!S.calls) return void (o.innerHTML = S.callsFail ? '<div class="empty"><p>Appels indisponibles.</p><button class="b sm" data-a="tab" data-v="calls">Réessayer</button></div>' : '<p class="mut" role="status" style="padding:12px 20px">Chargement…</p>');
+  o.innerHTML = S.calls.filter(c => conv(c.conversation_id)).map(c => {
+    const v = conv(c.conversation_id), out = c.started_by === S.me.id, miss = !out && !c.joined && !c.declined && c.ended_at, d = dayName(c.created_at);
+    const what = !c.ended_at ? 'En cours' : c.declined && !c.joined ? 'Refusé' : miss ? 'Manqué' : !c.answered_at ? 'Sans réponse' : dur(Math.max(1, Math.round((new Date(c.ended_at) - new Date(c.answered_at)) / 1000)));
+    return `<div class="it"><button class="row grow" data-a="chat" data-v="${v.id}">${pic(v)}<span class="grow"><b class="cut ${miss ? 'miss' : ''}" style="display:block">${esc(title(v))}</b><span class="sub">${I(miss ? 'phone-missed' : out ? 'phone-outgoing' : 'phone-incoming')}<span class="cut">${d === 'Aujourd’hui' ? hm(c.created_at) : d}, ${what.toLowerCase()}</span></span></span></button>${c.ended_at ? ib(c.video ? 'video' : 'phone', c.video ? 'vcall' : 'call', 'Rappeler', v.id) : `<button class="follow" data-a="join" data-v="${c.id}">Rejoindre</button>`}</div>`;
+  }).join('') || '<div class="empty"><img src="/img/i-appel.jpg" alt=""><h3>Aucun appel pour le moment</h3><p class="mut">Appelez une personne ou tout un groupe.</p><button class="b sm" data-a="newcall">Démarrer un appel</button></div>';
+}
+function onCallBar() {
+  const o = $('#oncall'); if (!o) return; const c = (S.calls || []).find(x => x.conversation_id === S.chat && !x.ended_at && x.live > 0);
+  o.innerHTML = c && call?.id !== c.id ? `<div class="row onc">${I(c.video ? 'video' : 'phone')}<b class="grow">Appel en cours</b><button class="follow" data-a="join" data-v="${c.id}">Rejoindre</button></div>` : '';
+}
+// Sonnerie jouée par le navigateur, sans fichier audio.
+let ac = null, ringer = null;
+function ring(on, soft) {
+  clearInterval(ringer); ringer = null; try { navigator.vibrate?.(0); } catch {} if (!on) return;
+  const beep = () => { try { ac ||= new AudioContext(); ac.resume(); (soft ? [[440, 0, 1]] : [[660, 0, .22], [880, .26, .22], [660, .52, .22]]).forEach(([f, at, len]) => { const g = ac.createGain(), w = ac.createOscillator(), t = ac.currentTime + at; w.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(soft ? .05 : .2, t + .03); g.gain.setValueAtTime(soft ? .05 : .2, t + len - .05); g.gain.linearRampToValueAtTime(0, t + len); w.connect(g).connect(ac.destination); w.start(t); w.stop(t + len); }); if (!soft) navigator.vibrate?.([300, 150, 300]); } catch {} };
+  beep(); ringer = setInterval(beep, soft ? 3500 : 2200);
+}
+let lkJob = null;
+const livekit = () => window.LivekitClient ? Promise.resolve(LivekitClient) : (lkJob ||= new Promise((ok, no) => { const e = document.createElement('script'); e.src = '/vendor/livekit-2.26.3.js'; e.onload = () => ok(LivekitClient); e.onerror = () => { lkJob = null; e.remove(); no({ message: 'fetch' }); }; document.head.append(e); }));
+async function access(body) {
+  const { data, error } = await sb.functions.invoke('appels', { body }); if (!error) return data;
+  let msg; try { msg = (await error.context.json()).message; } catch {} throw error.context?.status === 400 && msg ? { code: '22023', message: msg } : { message: error.context?.status ? 'serveur' : 'fetch' };
+}
+function startCall(id, video) {
+  if (call) return toast('Vous êtes déjà en appel'); $('#sheet').close();
+  call = { conv: id, video, state: 'out' }; return enterCall({ conversation: id, video });
+}
+function joinCall(id, video) {
+  const c = S.calls?.find(x => x.id === id); if (!c) return; if (call && call.id !== id) return toast('Vous êtes déjà en appel');
+  clearTimeout(call?.timer); ring(false); call = { id, conv: c.conversation_id, video: video ?? c.video, state: 'live', mine: true }; return enterCall({ call: id });
+}
+async function enterCall(body) {
+  const me = call; drawCall();
+  const dead = () => call !== me, close = async t => { tracks.forEach(x => x.stop()); if (me.id) sb.rpc('leave_call', { p_call: me.id }).then(() => {}); if (!dead()) endCall(); if (t) toast(t); }; let tracks = [];
+  try {
+    const LK = await livekit(); if (dead()) return;
+    // Micro et caméra d'abord : on ne fait sonner personne tant qu'ils ne sont pas prêts.
+    try { tracks = await LK.createLocalTracks({ audio: true, video: me.video ? CAM : false }); }
+    catch (e) { if (!me.video) return close('Break a besoin du micro. Autorisez-le dans les réglages du navigateur.'); try { tracks = await LK.createLocalTracks({ audio: true, video: false }); toast('Caméra indisponible, appel en audio'); me.video = false; } catch { return close('Break a besoin du micro. Autorisez-le dans les réglages du navigateur.'); } }
+    if (dead()) return tracks.forEach(x => x.stop());
+    const a = await access(body); me.id = a.call; if (dead()) return close();
+    const room = me.room = new LK.Room({ adaptiveStream: true, dynacast: true }), E = LK.RoomEvent;
+    const live = () => { if (dead()) return; if (room.remoteParticipants.size && me.state === 'out') { me.state = 'live'; ring(false); clearTimeout(me.timer); } if (room.remoteParticipants.size && !me.t0) me.t0 = Date.now(); tiles(); };
+    [E.ParticipantConnected, E.TrackUnsubscribed, E.TrackMuted, E.TrackUnmuted, E.LocalTrackPublished, E.LocalTrackUnpublished, E.ActiveSpeakersChanged].forEach(x => room.on(x, live));
+    room.on(E.TrackSubscribed, t => { if (t.kind === 'audio') { const el = t.attach(); el.dataset.call = 1; document.body.append(el); } live(); });
+    room.on(E.TrackUnsubscribed, t => { if (t.kind === 'audio') t.detach().forEach(el => el.remove()); });
+    room.on(E.LocalTrackUnpublished, () => { if (!dead()) controls(); });
+    room.on(E.ParticipantDisconnected, () => { if (dead()) return; if (conv(me.conv)?.kind !== 'group' && !room.remoteParticipants.size) { hangUp(); toast('Appel terminé'); } else live(); });
+    room.on(E.Reconnecting, () => { if (!dead()) { me.weak = true; tiles(); } }); room.on(E.Reconnected, () => { if (!dead()) { me.weak = false; tiles(); } });
+    room.on(E.AudioPlaybackStatusChanged, () => { if (!room.canPlaybackAudio && !dead()) toast('Touchez l’écran pour activer le son'); });
+    room.on(E.Disconnected, why => { if (dead()) return; if (why === LK.DisconnectReason.DUPLICATE_IDENTITY) { endCall(); return toast('Appel repris sur un autre appareil'); } hangUp(); toast('Appel interrompu'); });
+    await room.connect(a.url, a.token); if (dead()) { room.disconnect(); return close(); }
+    for (const t of tracks) await room.localParticipant.publishTrack(t); if (dead()) return;
+    if (me.state === 'out' && !room.remoteParticipants.size) { ring(true, true); me.timer = setTimeout(() => { if (!dead() && me.state === 'out') { hangUp(); toast('Pas de réponse'); } }, RING * 1000); }
+    me.ping = setInterval(async () => { try { if (await run(sb.rpc('ping_call', { p_call: me.id })) === false && !dead()) { endCall(); toast('Appel terminé'); } } catch {} }, 20e3);
+    controls(); live(); awake();
+  } catch (e) { const mine = !dead(); await close(); if (mine) toast(explain(e)); }
+}
+function hangUp() { const id = call?.id; endCall(); if (id) return run(sb.rpc('leave_call', { p_call: id })).then(loadCalls); }
+function endCall() {
+  const c = call; call = null; ring(false); if (!c) return; clearTimeout(c.timer); clearInterval(c.ping); clearInterval(c.tick);
+  c.room?.disconnect(); document.querySelectorAll('audio[data-call]').forEach(e => e.remove()); $('#call').close(); $('#call').innerHTML = ''; awake(); onCallBar();
+}
+function drawCall() {
+  const c = conv(call.conv), inc = call.state === 'in', g = c?.kind === 'group';
+  $('#call').innerHTML = `<div id="tiles"></div><div class="hd"><span class="grow"><b class="cut" style="display:block;font-size:20px">${esc(c ? title(c) : 'Appel')}</b><span id="cs" role="status">${inc ? (call.video ? 'Appel vidéo entrant' : 'Appel audio entrant') + (g ? ' du groupe' : '') : 'Connexion…'}</span></span></div>
+    <div class="mid" id="cmid">${c ? pic(c, 'av xxl') : ''}</div><div class="ctl" id="cctl">${inc ? `<button class="end" data-a="refuse" aria-label="Refuser">${I('phone-off')}</button>${call.video ? `<button data-a="acceptaudio" aria-label="Répondre sans caméra" title="Répondre sans caméra">${I('phone')}</button>` : ''}<button class="yes" data-a="${call.video ? 'accept' : 'acceptaudio'}" aria-label="Répondre">${I(call.video ? 'video' : 'phone')}</button>` : `<button class="end" data-a="hang" aria-label="Raccrocher">${I('phone-off')}</button>`}</div>`;
+  if (!$('#call').open) $('#call').showModal();
+  if (!inc) { clearInterval(call.tick); call.tick = setInterval(callState, 1000); }
+}
+function controls() {
+  const p = call?.room?.localParticipant; if (!p || !$('#cctl')) return; const touch = matchMedia('(hover:none)').matches;
+  const b = (i, a, l, on) => `<button data-a="${a}" aria-label="${l}" title="${l}" aria-pressed="${!!on}">${I(i)}</button>`;
+  $('#cctl').innerHTML = b(p.isMicrophoneEnabled ? 'mic' : 'mic-off', 'cmic', p.isMicrophoneEnabled ? 'Couper le micro' : 'Activer le micro', !p.isMicrophoneEnabled) + b(p.isCameraEnabled ? 'video' : 'video-off', 'ccam', p.isCameraEnabled ? 'Couper la caméra' : 'Activer la caméra', !p.isCameraEnabled)
+    + (touch && p.isCameraEnabled ? b('camera', 'cflip', 'Changer de caméra') : '') + (!touch && navigator.mediaDevices?.getDisplayMedia ? b('screen-share', 'cshare', p.isScreenShareEnabled ? 'Arrêter le partage' : 'Partager l’écran', p.isScreenShareEnabled) : '') + `<button class="end" data-a="hang" aria-label="Raccrocher">${I('phone-off')}</button>`;
+}
+function callState() {
+  const o = $('#cs'); if (!o || !call || call.state === 'in') return; const n = call.room?.remoteParticipants.size || 0;
+  const t = call.weak ? 'Reconnexion…' : n ? clock(Math.floor((Date.now() - call.t0) / 1000)) : call.room?.state !== 'connected' ? 'Connexion…' : call.state === 'out' ? 'Ça sonne…' : 'En attente des autres';
+  if (o.textContent !== t) o.textContent = t; o.setAttribute('aria-live', n ? 'off' : 'polite');
+}
+// Une vignette par personne (et par écran partagé). Les vidéos ne sont jamais déplacées, sinon elles se figent.
+function tiles() {
+  const box = $('#tiles'), room = call?.room; if (!box || !room) return;
+  const all = [...room.remoteParticipants.values(), room.localParticipant], want = [];
+  all.forEach(p => { const me = p === room.localParticipant, scr = p.getTrackPublication('screen_share'); want.push({ k: p.identity, p, me, pub: p.getTrackPublication('camera') }); if (scr?.track && !me) want.push({ k: p.identity + ':ecran', p, pub: scr, scr: true }); });
+  const remote = room.remoteParticipants.size, one = want.filter(w => !w.me).length <= 1; box.className = one ? 'one' : 'many'; $('#cmid').hidden = remote > 0 && !!$('#cmid');
+  const keep = new Set(want.map(w => w.k)); [...box.children].forEach(f => { if (!keep.has(f.dataset.k)) f.remove(); });
+  want.forEach(w => {
+    let f = [...box.children].find(x => x.dataset.k === w.k); const u = people(call.conv).find(x => x.id === w.p.identity) || { name: w.p.name || 'Membre' };
+    if (!f) { f = document.createElement('figure'); f.dataset.k = w.k; f.innerHTML = `<div class="face">${av(u.name, u.avatar_url, w.p.identity, 'av xxl')}</div><figcaption></figcaption>`; box.append(f); }
+    const t = w.pub && !w.pub.isMuted ? w.pub.track : null; let v = f.querySelector('video');
+    if (v && (!t || v.dataset.sid !== t.sid)) { v.remove(); v = null; } if (t && !v) { v = t.attach(); v.dataset.sid = t.sid; v.muted = true; f.prepend(v); }
+    f.className = [w.me ? 'me' : '', w.scr ? 'scr' : '', w.me && !call.back ? 'mirror' : '', w.p.isSpeaking && !w.scr ? 'talk' : ''].join(' ');
+    const cap = `${esc(w.me ? 'Vous' : u.name)}${w.scr ? ', écran' : ''}${!w.scr && !w.p.isMicrophoneEnabled ? I('mic-off') : ''}`; const c = f.querySelector('figcaption'); if (c.dataset.h !== cap) { c.dataset.h = cap; c.innerHTML = cap; }
+  });
+  callState();
+}
+$('#call').addEventListener('cancel', e => e.preventDefault());
+$('#call').addEventListener('click', () => call?.room?.startAudio?.().catch(() => {}));
+addEventListener('pagehide', () => { if (call?.room && call.id) fetch(CONFIG.url + '/rest/v1/rpc/leave_call', { method: 'POST', keepalive: true, headers: { apikey: CONFIG.key, Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_call: call.id }) }); });
+
 /* ---------- Fenêtres ---------- */
 const sheet = (t, h) => { $('#sheet').innerHTML = `<div><div class="row"><h2 class="grow">${t}</h2>${ib('x', 'close', 'Fermer')}</div>${h}</div>`; if (!$('#sheet').open) $('#sheet').showModal(); };
 let picked = new Map();
@@ -495,6 +623,7 @@ const COLORS = [['#E0315B', 'Hibiscus'], ['#43133B', 'Aubergine'], ['#17695A', '
 const chanForm = (f, b, c = {}) => `<form data-f="${f}"><label>Nom du canal<input id="kn" maxlength="50" placeholder="Actualités du quartier" value="${esc(c.name)}"></label><label>Description<input id="kd" maxlength="300" placeholder="De quoi parlez-vous ?" value="${esc(c.description)}"></label><button class="b">${b}</button></form>`;
 const sheets = {
   newstory: () => sheet('Nouveau statut', `<form data-f="story"><textarea id="sx" class="prev" maxlength="180" aria-label="Texte du statut" placeholder="Quoi de neuf ?" style="background:${color}"></textarea><div class="sw">${COLORS.map(([c, n]) => `<button type="button" data-a="color" data-v="${c}" style="background:${c}" aria-label="${n}" aria-pressed="${c === color}"></button>`).join('')}</div><button class="b">Publier pour 24 heures</button><button type="button" class="b alt" data-a="storyfile">${I('image')} Choisir une photo ou une vidéo</button></form><p class="s mut">Visible par les personnes à qui vous avez écrit ou dont vous avez ouvert la discussion.</p>`),
+  newcall: () => sheet('Nouvel appel', S.convs.length ? `<div>${S.convs.map(c => `<div class="opt">${pic(c)}<b class="grow cut">${esc(title(c))}</b>${ib('phone', 'call', 'Appel audio', c.id)}${ib('video', 'vcall', 'Appel vidéo', c.id)}</div>`).join('')}</div>` : '<p class="mut">Ouvrez d’abord une discussion avec la personne à appeler.</p><button class="b" data-a="new">Nouvelle discussion</button>'),
   newchan: () => sheet('Nouveau canal', `<img src="/img/i-canal.jpg" alt="" style="height:150px;width:100%;border-radius:18px">${chanForm('channel', 'Créer le canal')}<p class="s mut">Vous seul publiez. Un canal est public : toute personne inscrite sur Break peut le trouver et le lire.</p>`),
   chaninfo: () => { const c = chanOf(S.chan); sheet('Canal', `<div class="center">${av(c.name, null, c.id, 'av xxl')}<h2>${esc(c.name)}</h2><p class="mut">${subs(c)}</p></div><div><button class="opt" data-a="chanlink">${I('user-plus')}<b>Copier le lien du canal</b></button>${c.mine ? `<button class="opt" data-a="editchan">${I('settings')}<b>Modifier le canal</b></button><button class="opt miss" data-a="delchan">${I('x')}<b>Supprimer le canal</b></button>` : ''}</div>`); },
   editchan: () => sheet('Modifier le canal', chanForm('savechan', 'Enregistrer', chanOf(S.chan))),
@@ -524,7 +653,13 @@ const A = {
   step(v) { step = v; auth(); $('#auth input')?.focus(); },
   retry() { providers = null; auth(); loadProviders(); sb.auth.getSession().then(({ data }) => data.session && signedIn(data.session.user.id)); },
   async google() { await run(sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + '/' } })); },
-  tab(v) { S.tab = v; S.chan = null; if (S.chat) { S.chat = null; stopRoom(); } if (v === 'status') { S.stsFail = false; loadSts(); } if (v === 'channels') { S.chansFail = false; loadChans(); } draw(); }, back() { S.chat = S.chan = null; stopRoom(); draw(); },
+  tab(v) { S.tab = v; S.chan = null; if (S.chat) { S.chat = null; stopRoom(); } if (v === 'status') { S.stsFail = false; loadSts(); } if (v === 'channels') { S.chansFail = false; loadChans(); } if (v === 'calls') { S.callsFail = false; loadCalls(); } draw(); }, back() { S.chat = S.chan = null; stopRoom(); draw(); },
+  call: id => startCall(id, false), vcall: id => startCall(id, true), join: id => joinCall(id), accept: () => joinCall(call.id, true), acceptaudio: () => joinCall(call.id, false),
+  refuse() { const id = call.id; endCall(); return run(sb.rpc('leave_call', { p_call: id })); }, hang: () => hangUp(),
+  async cmic() { const p = call.room.localParticipant; await p.setMicrophoneEnabled(!p.isMicrophoneEnabled); controls(); tiles(); },
+  async ccam() { const p = call.room.localParticipant; try { await p.setCameraEnabled(!p.isCameraEnabled, CAM); } catch { toast('Caméra indisponible, vérifiez l’autorisation'); } controls(); tiles(); },
+  async cflip() { const t = call.room.localParticipant.getTrackPublication('camera')?.track; if (!t) return; call.back = !call.back; try { await t.restartTrack({ ...CAM, facingMode: call.back ? 'environment' : 'user' }); } catch { call.back = !call.back; toast('Pas d’autre caméra'); } tiles(); },
+  async cshare() { const p = call.room.localParticipant; try { await p.setScreenShareEnabled(!p.isScreenShareEnabled); } catch (e) { if (e?.name !== 'NotAllowedError') throw e; } controls(); tiles(); },
   story: openStory, sprev: () => stepStory(-1), snext: () => stepStory(1), sclose: () => $('#story').close(), ssound() { const v = $('#story video'); if (v) { v.muted = !v.muted; toast(v.muted ? 'Son coupé' : 'Son activé'); } },
   color(v) { color = v; $('#sx').style.background = v; document.querySelectorAll('.sw button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); },
   storyfile: () => pick('image/*,video/*', false, { k: 'status', id: S.me.id }),
@@ -612,5 +747,5 @@ if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.get('c') || '')) { stor
 if (q.get('error')) { history.replaceState(null, '', '/'); setTimeout(() => toast('La connexion n’a pas abouti, réessayez'), 300); }
 auth();
 // Pas d'appel à Supabase dans le rappel lui-même : la bibliothèque y tient un verrou.
-sb.auth.onAuthStateChange((ev, s) => setTimeout(() => { if (s) signedIn(s.user.id); else if (ev === 'SIGNED_OUT') signedOut(); else if (ev === 'INITIAL_SESSION') loadProviders(); }, 0));
+sb.auth.onAuthStateChange((ev, s) => setTimeout(() => { bearer = s?.access_token || ''; if (s) signedIn(s.user.id); else if (ev === 'SIGNED_OUT') signedOut(); else if (ev === 'INITIAL_SESSION') loadProviders(); }, 0));
 }

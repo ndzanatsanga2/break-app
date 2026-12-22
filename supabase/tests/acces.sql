@@ -159,3 +159,41 @@ set role service_role; select pg_temp.ok((select array_agg(x) = array[:'sf'] fro
 select public.files_removed(array[:'sf']); select pg_temp.ok((select count(*) = 0 from public.expired_files()), 'ménage terminé');
 reset role; set role anon;
 select pg_temp.refuse('select * from public.channels', 'visiteur lit les canaux');
+-- Appels. D est un inconnu : A ne lui a jamais parlé.
+reset role; select set_config('test.uid', '', false);
+insert into auth.users values ('dddddddd-0000-4000-8000-00000000000d', '{"name":"Dan"}');
+\set D '''dddddddd-0000-4000-8000-00000000000d'''
+set role authenticated; select set_config('test.uid', :D, false);
+select public.start_direct(:A) as da \gset
+select pg_temp.refuse(format('select public.start_call(%L, true)', :'da'), 'un inconnu ne peut pas faire sonner A');
+select pg_temp.refuse(format('select public.start_call(%L, true)', :'conv'), 'appeler dans la discussion des autres');
+select set_config('test.uid', :B, false); insert into public.messages (conversation_id, sender_id, body) values (:'conv', :B, 'ok');
+select set_config('test.uid', :A, false);
+select public.start_call(:'conv', true) as ca1 \gset
+select :'ca1' as ca0 \gset
+select public.start_call(:'conv', true) as ca1 \gset
+select pg_temp.ok(:'ca1' <> :'ca0' and (select count(*) = 1 from public.calls where ended_at is null) and public.ping_call(:'ca1'), 'rappeler fait sonner de nouveau, un seul appel à la fois');
+select pg_temp.refuse('insert into public.calls (conversation_id) values (null)', 'créer un appel sans fonction');
+select set_config('test.uid', :C, false);
+select pg_temp.ok((select count(*) = 0 from public.my_calls()) and (select count(*) = 0 from public.call_people) and not public.ping_call(:'ca1'), 'C ne voit pas l’appel');
+select pg_temp.refuse(format('select public.join_call(%L)', :'ca1'), 'C rejoint l’appel des autres'); select public.leave_call(:'ca1');
+select set_config('test.uid', :B, false);
+select pg_temp.ok((select not joined and ended_at is null and answered_at is null and live = 1 from public.my_calls() where id = :'ca1'), 'B voit l’appel sonner, C n’a pas pu le couper');
+select public.join_call(:'ca1');
+select pg_temp.ok((select joined and answered_at is not null and live = 2 from public.my_calls() where id = :'ca1'), 'B a décroché');
+select pg_temp.ok(public.start_call(:'conv', false) = :'ca1'::uuid, 'appeler pendant un appel le rejoint');
+select public.leave_call(:'ca1');
+select set_config('test.uid', :A, false);
+select pg_temp.ok((select ended_at is not null from public.my_calls() where id = :'ca1') and not public.ping_call(:'ca1'), 'à deux, raccrocher termine l’appel');
+select pg_temp.refuse(format('select public.join_call(%L)', :'ca1'), 'rejoindre un appel terminé');
+select public.start_call(:'conv', false) as ca2 \gset
+reset role; update public.call_people set seen_at = now() - interval '2 minutes' where call_id = :'ca2'; select private.close_stale_calls();
+select pg_temp.ok((select ended_at < now() - interval '1 minute' from public.calls where id = :'ca2'), 'un appel abandonné se ferme seul');
+set role authenticated; select public.create_group('Trio', array[:B, :C]::uuid[]) as g3 \gset
+select public.start_call(:'g3', false) as ca3 \gset
+select set_config('test.uid', :C, false); select public.leave_call(:'ca3');
+select set_config('test.uid', :B, false); select public.join_call(:'ca3');
+select set_config('test.uid', :A, false); select public.leave_call(:'ca3');
+select pg_temp.ok((select ended_at is null and live = 1 from public.my_calls() where id = :'ca3'), 'en groupe, l’appel continue');
+select set_config('test.uid', :B, false); select public.leave_call(:'ca3');
+select pg_temp.ok((select ended_at is not null from public.my_calls() where id = :'ca3'), 'il finit quand le dernier part');

@@ -146,3 +146,14 @@ a.b{text-decoration:none}#auth form{display:grid;gap:18px}#sheet form:not(.row){
 .desc{padding-top:18px}#cf .follow{display:block}
 #story .media{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}#story .txt{white-space:pre-wrap}#story .txt.s{font:500 16px Figtree,sans-serif}#story .ov .av{width:42px;height:42px;font-size:16px}
 .pill{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:22px;background:#ffffff2e;font-weight:600}.pill:hover{background:#ffffff45}
+
+/* Appels */
+.onc{padding:8px 14px;background:var(--soft);border-bottom:1px solid var(--line)}
+#call .hd,#call .ctl{z-index:2}#call .mid{pointer-events:none}#call .mid .av{border:4px solid var(--mango)}#call .ctl .yes{background:#1FA67A;width:76px;border-radius:28px}
+#tiles{position:absolute;inset:0}#tiles figure{margin:0;position:relative;overflow:hidden;background:#3A1433}#tiles video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}#tiles .scr video{object-fit:contain}#tiles .mirror video{transform:scaleX(-1)}
+#tiles .face{position:absolute;inset:0;display:grid;place-items:center}#tiles figcaption{position:absolute;left:12px;bottom:12px;display:flex;align-items:center;gap:6px;background:#22091FB0;padding:4px 12px;border-radius:14px;font-size:14px;font-weight:600}#tiles figcaption svg{width:15px;height:15px}
+#tiles.one figure{position:absolute;inset:0}#tiles.one figure:not(.me) figcaption{display:none}
+#tiles.one .me{inset:auto 20px 126px auto;width:clamp(104px,17vw,190px);aspect-ratio:3/4;border-radius:20px;border:3px solid #fff;z-index:1;background:var(--au)}#tiles.one .me .av{width:64px;height:64px;font-size:24px}#tiles.one .me figcaption{left:6px;bottom:6px;padding:2px 9px;font-size:12px}
+#tiles.many{inset:84px 12px 120px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(44%,300px),1fr));gap:10px}#tiles.many figure{border-radius:22px}#tiles .talk{box-shadow:inset 0 0 0 4px var(--mango)}#tiles .talk::after{content:"";position:absolute;inset:0;border:4px solid var(--mango);border-radius:inherit;pointer-events:none}#tiles.one .talk:not(.me)::after{display:none}
+@media(max-width:760px){.ctl button{width:52px;height:52px}#tiles.many figure:last-child:nth-child(odd){grid-column:1/-1}}
+#tiles video+.face{display:none}.ctl .end:hover{background:#F04A72}#call .ctl .yes:hover{background:#27B98A}
