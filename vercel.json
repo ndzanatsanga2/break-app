@@ -34,6 +34,19 @@
           "value": "no-cache"
         }
       ]
+    },
+    {
+      "source": "/envoi/(.*)",
+      "headers": [
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'none'; sandbox"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "no-store"
+        }
+      ]
     }
   ],
   "redirects": [
@@ -41,6 +54,22 @@
       "source": "/demo/(.*)",
       "destination": "/",
       "permanent": false
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/envoi/:path*",
+      "has": [
+        {
+          "type": "query",
+          "key": "partNumber"
+        },
+        {
+          "type": "query",
+          "key": "X-Amz-Signature"
+        }
+      ],
+      "destination": "https://8f74560ef076c7930c8de7fa24d84016.r2.cloudflarestorage.com/break-fichiers/:path*"
     }
   ]
 }
