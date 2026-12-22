@@ -12,11 +12,20 @@ python3 -m http.server 8000 --directory public
 
 Puis ouvrir http://localhost:8000.
 
+## Mettre en ligne
+
+```bash
+tools/version.sh
+```
+
+À lancer avant chaque envoi sur `main` : les téléphones ouvrent la version gardée en mémoire et ne changent que si cette empreinte change.
+
 ## Fichiers
 
 - `public/app.js` : l'application
 - `public/config.js` : adresse et clé publique Supabase (jamais de clé secrète)
 - `public/demo/` : démonstration avec des personnes fictives et des images générées
+- `public/boot.js` : écran de secours si l'application ne démarre pas
 - `public/sw.js`, `public/manifest.webmanifest` : installation et mode hors ligne
 - `vercel.json` : déploiement statique du dossier `public`
 

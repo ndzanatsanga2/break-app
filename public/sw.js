@@ -1,17 +1,26 @@
-// Réseau d'abord, copie locale ensuite : toujours à jour en ligne, utilisable hors ligne.
-const CACHE = 'break-v6';
-const SHELL = ['/', '/style.css', '/icons.js', '/config.js', '/app.js', '/vendor/supabase-2.121.0.js', '/demo/', '/demo/data.js', '/demo/app.js', '/img/awa-a.jpg', '/img/awa.jpg', '/img/concert.jpg', '/img/f10.jpg', '/img/f11.jpg', '/img/f2.jpg', '/img/f3.jpg', '/img/f4.jpg', '/img/f5.jpg', '/img/f6.jpg', '/img/f7.jpg', '/img/f8.jpg', '/img/f9.jpg', '/img/hero.jpg', '/img/i-appel.jpg', '/img/i-canal.jpg', '/img/i-fichier.jpg', '/img/i-groupe.jpg', '/img/moi-a.jpg', '/img/moi.jpg', '/img/plage.jpg', '/img/repas.jpg', '/icons/icon.svg', '/manifest.webmanifest',
-  '/fonts/figtree-latin-wght-normal.woff2', '/fonts/gabarito-latin-wght-normal.woff2'];
-self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+// L'application s'ouvre depuis le téléphone, sans attendre le réseau ; la nouvelle version s'installe en arrière-plan.
+// VERSION est l'empreinte des fichiers : lancer tools/version.sh avant chaque mise en ligne.
+const VERSION = '2f04c89511de';
+const CACHE = 'break-app-' + VERSION, EXTRA = 'break-extra';
+const SHELL = ['/', '/boot.js', '/style.css', '/icons.js', '/config.js', '/app.js', '/vendor/supabase-2.121.0.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png',
+  '/fonts/figtree-latin-wght-normal.woff2', '/fonts/gabarito-latin-wght-normal.woff2', '/img/hero.jpg', '/img/i-appel.jpg', '/img/i-canal.jpg', '/img/i-groupe.jpg'];
+self.addEventListener('install', e => e.waitUntil((async () => {
+  const c = await caches.open(CACHE); // tout ou rien : jamais un mélange de deux versions
+  await c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' }))); await self.skipWaiting();
+})()));
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  for (const k of await caches.keys()) if (k !== CACHE && k !== EXTRA) await caches.delete(k);
+  await self.clients.claim();
+})()));
+const net = (req, ms) => new Promise((ok, no) => { const t = setTimeout(() => no(Error('lent')), ms); fetch(req).then(r => { clearTimeout(t); ok(r); }, e => { clearTimeout(t); no(e); }); });
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
-  if (e.request.method !== 'GET' || u.origin !== location.origin) return;
+  if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname === '/sw.js') return;
   e.respondWith((async () => {
-    const c = await caches.open(CACHE);
-    // Les pages sont gardées sans leurs paramètres : un code de connexion n'est jamais mis en cache.
-    const key = e.request.mode === 'navigate' ? u.pathname : e.request;
-    try { const r = await fetch(e.request); if (r.status === 200) e.waitUntil(c.put(key, r.clone())); return r; }
-    catch { return (await c.match(key)) || (e.request.mode === 'navigate' && await c.match('/')) || Response.error(); }
+    // « / » même avec des paramètres (retour de Google, liens) : la page les lit elle-même.
+    const mine = SHELL.includes(u.pathname) && await caches.match(u.pathname, { cacheName: CACHE }).catch(() => null); if (mine) return mine;
+    const page = e.request.mode === 'navigate', key = page ? u.pathname : e.request;
+    try { const r = await net(e.request, page ? 6000 : 30000); if (r.status === 200) { const copy = r.clone(); e.waitUntil(caches.open(EXTRA).then(c => c.put(key, copy)).catch(() => {})); } return r; }
+    catch { return await caches.match(key).catch(() => null) || (page && await caches.match('/').catch(() => null)) || Response.error(); }
   })());
 });

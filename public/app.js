@@ -740,12 +740,20 @@ let cqT; document.addEventListener('input', e => { if (e.target.id === 'cq') { S
 /* ---------- Démarrage ---------- */
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e; });
 addEventListener('appinstalled', () => { installer = null; toast('Break est installé'); });
-navigator.serviceWorker?.register('/sw.js').catch(() => {});
+// Nouvelle version installée : on recharge dès que rien n'est en cours et que l'application n'est plus à l'écran.
+if (navigator.serviceWorker) {
+  const had = !!navigator.serviceWorker.controller; let stale = false;
+  const renew = () => { if (stale && document.hidden && !call && ![...ups.values()].some(m => m.pending) && !$('#txt')?.value && !document.querySelector('dialog[open]')) location.reload(); };
+  navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then(r => document.addEventListener('visibilitychange', () => { if (!document.hidden) r.update().catch(() => {}); })).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { stale = true; renew(); } });
+  document.addEventListener('visibilitychange', renew);
+}
 const q = new URLSearchParams(location.search);
 if (/^[a-z0-9_]{3,24}$/.test(q.get('u') || '')) { store.set('invite', q.get('u')); history.replaceState(null, '', '/'); }
 if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.get('c') || '')) { store.set('canal', q.get('c')); history.replaceState(null, '', '/'); }
 if (q.get('error')) { history.replaceState(null, '', '/'); setTimeout(() => toast('La connexion n’a pas abouti, réessayez'), 300); }
-auth();
+auth(); window.breakReady = true;
+if (q.get('r')) history.replaceState(null, '', '/');
 // Pas d'appel à Supabase dans le rappel lui-même : la bibliothèque y tient un verrou.
 sb.auth.onAuthStateChange((ev, s) => setTimeout(() => { bearer = s?.access_token || ''; if (s) signedIn(s.user.id); else if (ev === 'SIGNED_OUT') signedOut(); else if (ev === 'INITIAL_SESSION') loadProviders(); }, 0));
 }
