@@ -230,3 +230,20 @@ select pg_temp.refuse(format('insert into storage.objects values (''avatars'', %
 select set_config('test.uid', :B, false); delete from storage.objects; update public.profiles set about = 'x' where id = :A;
 select pg_temp.ok((select about = 'Au soleil' from public.profiles where id = :A), 'B voit la présentation de A sans pouvoir la changer');
 reset role; select pg_temp.ok((select count(*) = 1 from storage.objects), 'B n’a pas pu effacer la photo de A');
+-- Photos des groupes et des canaux : A administre, B est membre.
+reset role; delete from storage.objects; set role authenticated; select set_config('test.uid', :A, false);
+select public.create_group('Photo', array[:B]::uuid[]) as gp \gset
+select public.create_channel('Photo', '') as cp \gset
+select 'https://ocqsblbvbaaxxorghhtp.supabase.co/storage/v1/object/public/avatars/' as base \gset
+insert into storage.objects values ('avatars', :'gp' || '/eeeeeeee-0000-4000-8000-00000000000a.jpg'), ('avatars', :'cp' || '/eeeeeeee-0000-4000-8000-00000000000a.jpg');
+update public.conversations set avatar_url = :'base' || id || '/eeeeeeee-0000-4000-8000-00000000000a.jpg' where id = :'gp';
+update public.channels set avatar_url = :'base' || id || '/eeeeeeee-0000-4000-8000-00000000000a.jpg' where id = :'cp';
+select pg_temp.ok((select avatar_url is not null from public.my_conversations() where id = :'gp') and (select avatar_url is not null from public.channel_list('', :'cp') where id = :'cp'), 'A pose la photo du groupe et du canal');
+select pg_temp.refuse(format('update public.conversations set avatar_url = ''https://pisteur.exemple/a.jpg'' where id = %L', :'gp'), 'photo de groupe hébergée ailleurs');
+select pg_temp.refuse(format('update public.channels set avatar_url = ''https://pisteur.exemple/a.jpg'' where id = %L', :'cp'), 'photo de canal hébergée ailleurs');
+select set_config('test.uid', :B, false);
+update public.conversations set avatar_url = null, name = 'Pris' where id = :'gp'; update public.channels set avatar_url = null where id = :'cp'; delete from storage.objects;
+select pg_temp.ok((select avatar_url is not null and name = 'Photo' from public.my_conversations() where id = :'gp') and (select avatar_url is not null from public.channels where id = :'cp'), 'un simple membre ne change rien');
+select pg_temp.refuse(format('insert into storage.objects values (''avatars'', %L)', :'gp' || '/eeeeeeee-0000-4000-8000-00000000000b.jpg'), 'un simple membre dépose une photo de groupe');
+select pg_temp.refuse(format('insert into storage.objects values (''avatars'', %L)', :'cp' || '/eeeeeeee-0000-4000-8000-00000000000b.jpg'), 'déposer la photo du canal d’un autre');
+reset role; select pg_temp.ok((select count(*) = 2 from storage.objects), 'ni ne supprime les photos');

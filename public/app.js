@@ -58,12 +58,13 @@ function auth() {
   $('#auth').innerHTML = `<div class="art" role="img" aria-label="Des amis discutent sous un grand arbre en forme de bulle"></div><div class="form">${V[step]()}</div>`;
 }
 let draft = null; // saisie gardée pendant le choix de la photo
-const profileForm = (label, first) => { const v = draft || { name: first && S.me.name === 'Nouveau membre' ? '' : S.me.name, handle: first ? '' : S.me.handle, about: S.me.about || '' };
-  return `<form data-f="profile"><div class="pf">${av(S.me.name, S.me.avatar_url, S.me.id, 'av xxl')}<div><button type="button" class="b alt sm" data-a="photo">${I('camera')} ${S.me.avatar_url ? 'Changer la photo' : 'Ajouter une photo'}</button>${S.me.avatar_url ? '<button type="button" class="miss s" data-a="nophoto">Retirer la photo</button>' : ''}</div></div>
+const photoBlock = (k, name, url, id) => `<div class="pf">${av(name, url, id, 'av xxl')}<div><button type="button" class="b alt sm" data-a="photo" data-v="${k}">${I('camera')} ${url ? 'Changer la photo' : 'Ajouter une photo'}</button>${url ? `<button type="button" class="miss s" data-a="nophoto" data-v="${k}">Retirer la photo</button>` : ''}</div></div>`;
+const profileForm = (label, first) => { const v = draft ? { name: draft.nom, handle: draft.han, about: draft.abo } : { name: first && S.me.name === 'Nouveau membre' ? '' : S.me.name, handle: first ? '' : S.me.handle, about: S.me.about || '' };
+  return `<form data-f="profile">${photoBlock('me', S.me.name, S.me.avatar_url, S.me.id)}
   <label>Nom affiché<input id="nom" autocomplete="name" maxlength="40" value="${esc(v.name)}"></label>
   <label>Identifiant<input id="han" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="24" placeholder="awa_kone" value="${esc(v.handle)}"><span class="s mut" style="font-weight:400">3 à 24 caractères : lettres sans accent, chiffres et _</span></label>
   <label>À propos<input id="abo" maxlength="140" placeholder="Disponible, au travail, en voyage…" value="${esc(v.about)}"></label><button class="b">${label}</button></form>`; };
-const keepDraft = () => { if ($('#nom')) draft = { name: $('#nom').value, handle: $('#han').value, about: $('#abo').value }; };
+const keepDraft = () => { draft = Object.fromEntries([...document.querySelectorAll('.pf ~ label input')].map(i => [i.id, i.value])); };
 async function loadProviders() {
   try { const r = await fetch(CONFIG.url + '/auth/v1/settings', { headers: { apikey: CONFIG.key } }); if (!r.ok) throw 0; const x = (await r.json()).external; providers = { google: x.google, phone: x.phone }; }
   catch { providers = { error: true }; }
@@ -464,7 +465,7 @@ async function fetchChans() {
 function crows() {
   const o = $('#crows'); if (!o) return;
   if (!S.chans) return void (o.innerHTML = S.chansFail ? '<div class="empty"><p>Canaux indisponibles.</p><button class="b sm" data-a="tab" data-v="channels">Réessayer</button></div>' : '<p class="mut" role="status" style="padding:12px 20px">Chargement…</p>');
-  const q = S.cq.trim().toLowerCase(), l = S.chans.filter(c => c.name.toLowerCase().includes(q)), part = (t, x) => x.length ? `<h3 class="sec">${t}</h3>` + x.map(c => `<div class="it" ${S.chan === c.id ? 'aria-current="true"' : ''}><button class="row grow" data-a="chan" data-v="${c.id}">${av(c.name, null, c.id)}<span class="grow"><b class="cut" style="display:block">${esc(c.name)}</b><span class="sub"><span class="cut">${c.mine || !c.following || !(c.last_body || c.last_file_type) ? subs(c) : esc(brief({ body: c.last_body, file_type: c.last_file_type, file_name: c.last_file_name }))}</span></span></span>${c.unread > 0 ? `<span class="n">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</button>${c.mine || c.following ? '' : `<button class="follow" data-a="follow" data-v="${c.id}" aria-label="Suivre ${esc(c.name)}">Suivre</button>`}</div>`).join('') : '';
+  const q = S.cq.trim().toLowerCase(), l = S.chans.filter(c => c.name.toLowerCase().includes(q)), part = (t, x) => x.length ? `<h3 class="sec">${t}</h3>` + x.map(c => `<div class="it" ${S.chan === c.id ? 'aria-current="true"' : ''}><button class="row grow" data-a="chan" data-v="${c.id}">${av(c.name, c.avatar_url, c.id)}<span class="grow"><b class="cut" style="display:block">${esc(c.name)}</b><span class="sub"><span class="cut">${c.mine || !c.following || !(c.last_body || c.last_file_type) ? subs(c) : esc(brief({ body: c.last_body, file_type: c.last_file_type, file_name: c.last_file_name }))}</span></span></span>${c.unread > 0 ? `<span class="n">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</button>${c.mine || c.following ? '' : `<button class="follow" data-a="follow" data-v="${c.id}" aria-label="Suivre ${esc(c.name)}">Suivre</button>`}</div>`).join('') : '';
   o.innerHTML = part('Mes canaux', l.filter(c => c.mine)) + part('Suivis', l.filter(c => c.following)) + part('À découvrir', l.filter(c => !c.mine && !c.following)) || `<div class="empty">${q ? '<p class="mut">Aucun canal ne porte ce nom.</p>' : '<img src="/img/i-canal.jpg" alt=""><h3>Créez le premier canal</h3><p class="mut">Vous publiez, vos abonnés lisent et réagissent.</p><button class="b sm" data-a="newchan">Créer un canal</button>'}</div>`;
 }
 function chanPane(c) {
@@ -473,7 +474,7 @@ function chanPane(c) {
 }
 function chanHead() {
   const c = chanOf(S.chan), o = $('#ch'); if (!c || !o) return;
-  o.innerHTML = `${av(c.name, null, c.id)}<span><b class="cut" style="display:block">${esc(c.name)}</b><span class="s mut">${subs(c)}</span></span>`;
+  o.innerHTML = `${av(c.name, c.avatar_url, c.id)}<span><b class="cut" style="display:block">${esc(c.name)}</b><span class="s mut">${subs(c)}</span></span>`;
   $('#cf').innerHTML = c.mine ? '' : `<button class="follow ${c.following ? 'on' : ''}" data-a="follow" data-v="${c.id}" aria-pressed="${c.following}">${c.following ? 'Suivi' : 'Suivre'}</button>`;
 }
 function feed() {
@@ -495,8 +496,15 @@ async function loadPosts(id, older) {
 }
 
 /* ---------- Photo de profil ---------- */
+// Ce dont on change la photo : moi, le groupe ouvert ou le canal ouvert.
+let aim = null; const aims = {
+  me: () => ({ dir: S.me.id, old: S.me.avatar_url, again: profileAgain, set: async url => { S.me = await run(sb.from('profiles').update({ avatar_url: url }).eq('id', S.me.id).select().single()); } }),
+  group: () => { const c = conv(S.chat); return { dir: c.id, old: c.avatar_url, again: () => sheets.editgroup(true), set: async url => { await run(sb.from('conversations').update({ avatar_url: url }).eq('id', c.id).select('id').single()); await refresh(); } }; },
+  chan: () => { const c = chanOf(S.chan); return { dir: c.id, old: c.avatar_url, again: () => sheets.editchan(true), set: async url => { await run(sb.from('channels').update({ avatar_url: url }).eq('id', c.id).select('id').single()); await loadChans(); } }; },
+};
+const bigAv = (name, url, id) => /^https:/.test(url || '') ? `<button data-a="bigpic" data-v="${esc(url)}" aria-label="Agrandir la photo">${av(name, url, id, 'av xxl')}</button>` : av(name, url, id, 'av xxl');
 const BOX = 260; let crop = null; // { img, s, x, y } : échelle de base et décalage du centre
-const profileAgain = () => { crop = null; rail(); if (!$('#auth').hidden) { $('#sheet').close(); return auth(); } if (S.tab === 'settings') list(); sheet('Modifier mon profil', profileForm('Enregistrer')); };
+const profileAgain = () => { rail(); if (!$('#auth').hidden) { $('#sheet').close(); return auth(); } if (S.tab === 'settings') list(); sheet('Modifier mon profil', profileForm('Enregistrer')); };
 async function cropPhoto(f) {
   const img = new Image(); img.src = URL.createObjectURL(f);
   try { await img.decode(); if (!img.naturalWidth) throw 0; } catch { URL.revokeObjectURL(img.src); return toast('Cette image ne peut pas être ouverte'); }
@@ -515,12 +523,12 @@ function placeCrop() {
 }
 async function savePhoto() {
   const c = document.createElement('canvas'), k = crop; c.width = c.height = 512; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 512, 512); g.drawImage(k.img, k.sx, k.sy, BOX / k.z, BOX / k.z, 0, 0, 512, 512);
-  const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .88)), path = `${S.me.id}/${crypto.randomUUID()}.jpg`, a = sb.storage.from('avatars');
+  const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .88)), path = `${aim.dir}/${crypto.randomUUID()}.jpg`, a = sb.storage.from('avatars');
   await run(a.upload(path, b, { contentType: 'image/jpeg', cacheControl: '31536000' })); await setPhoto(a.getPublicUrl(path).data.publicUrl); toast('Photo enregistrée');
 }
 async function setPhoto(url) {
-  const old = S.me.avatar_url?.split('/avatars/')[1]; S.me = await run(sb.from('profiles').update({ avatar_url: url }).eq('id', S.me.id).select().single());
-  if (old?.startsWith(S.me.id)) sb.storage.from('avatars').remove([old]).then(() => {}); profileAgain();
+  const t = aim, old = t.old?.split('/avatars/')[1]; await t.set(url);
+  if (old?.startsWith(t.dir)) sb.storage.from('avatars').remove([old]).then(() => {}); crop = null; t.again();
 }
 
 /* ---------- Notifications ---------- */
@@ -689,22 +697,23 @@ let picked = new Map();
 const pickList = () => { const m = new Map(contacts().map(p => [p.id, p])); picked.forEach((p, k) => m.set(k, p)); return [...m.values()].map(p => `<label class="opt" style="display:flex">${av(p.name, p.avatar_url, p.id)}<span class="grow cut">${esc(p.name)}</span><input type="checkbox" value="${p.id}" ${picked.has(p.id) ? 'checked' : ''}></label>`).join('') || '<p class="mut">Ajoutez des personnes avec leur identifiant.</p>'; };
 const finder = (f, l) => `<form data-f="${f}" class="row"><input id="fh" autocapitalize="none" autocomplete="off" spellcheck="false" placeholder="Identifiant, par exemple @awa_kone" aria-label="Identifiant"><button class="b sm">${l}</button></form>`;
 const COLORS = [['#E0315B', 'Hibiscus'], ['#43133B', 'Aubergine'], ['#17695A', 'Forêt'], ['#A14600', 'Terre'], ['#2B4C9B', 'Bleu']];
-const chanForm = (f, b, c = {}) => `<form data-f="${f}"><label>Nom du canal<input id="kn" maxlength="50" placeholder="Actualités du quartier" value="${esc(c.name)}"></label><label>Description<input id="kd" maxlength="300" placeholder="De quoi parlez-vous ?" value="${esc(c.description)}"></label><button class="b">${b}</button></form>`;
+const chanForm = (f, b, c = {}) => `<form data-f="${f}">${c.id ? photoBlock('chan', c.name, c.avatar_url, c.id) : ''}<label>Nom du canal<input id="kn" maxlength="50" placeholder="Actualités du quartier" value="${esc(draft?.kn ?? c.name)}"></label><label>Description<input id="kd" maxlength="300" placeholder="De quoi parlez-vous ?" value="${esc(draft?.kd ?? c.description)}"></label><button class="b">${b}</button></form>`;
 const sheets = {
   newstory: () => sheet('Nouveau statut', `<form data-f="story"><textarea id="sx" class="prev" maxlength="180" aria-label="Texte du statut" placeholder="Quoi de neuf ?" style="background:${color}"></textarea><div class="sw">${COLORS.map(([c, n]) => `<button type="button" data-a="color" data-v="${c}" style="background:${c}" aria-label="${n}" aria-pressed="${c === color}"></button>`).join('')}</div><button class="b">Publier pour 24 heures</button><button type="button" class="b alt" data-a="storyfile">${I('image')} Choisir une photo ou une vidéo</button></form><p class="s mut">Visible par les personnes à qui vous avez écrit ou dont vous avez ouvert la discussion.</p>`),
   newcall: () => sheet('Nouvel appel', S.convs.length ? `<div>${S.convs.map(c => `<div class="opt">${pic(c)}<b class="grow cut">${esc(title(c))}</b>${ib('phone', 'call', 'Appel audio', c.id)}${ib('video', 'vcall', 'Appel vidéo', c.id)}</div>`).join('')}</div>` : '<p class="mut">Ouvrez d’abord une discussion avec la personne à appeler.</p><button class="b" data-a="new">Nouvelle discussion</button>'),
-  newchan: () => sheet('Nouveau canal', `<img src="/img/i-canal.jpg" alt="" style="height:150px;width:100%;border-radius:18px">${chanForm('channel', 'Créer le canal')}<p class="s mut">Vous seul publiez. Un canal est public : toute personne inscrite sur Break peut le trouver et le lire.</p>`),
-  chaninfo: () => { const c = chanOf(S.chan); sheet('Canal', `<div class="center">${av(c.name, null, c.id, 'av xxl')}<h2>${esc(c.name)}</h2><p class="mut">${subs(c)}</p></div><div><button class="opt" data-a="chanlink">${I('user-plus')}<b>Copier le lien du canal</b></button>${c.mine ? `<button class="opt" data-a="editchan">${I('settings')}<b>Modifier le canal</b></button><button class="opt miss" data-a="delchan">${I('x')}<b>Supprimer le canal</b></button>` : ''}</div>`); },
-  editchan: () => sheet('Modifier le canal', chanForm('savechan', 'Enregistrer', chanOf(S.chan))),
+  newchan: () => { draft = null; sheet('Nouveau canal', `<img src="/img/i-canal.jpg" alt="" style="height:150px;width:100%;border-radius:18px">${chanForm('channel', 'Créer le canal')}<p class="s mut">Vous seul publiez. Un canal est public : toute personne inscrite sur Break peut le trouver et le lire. Vous pourrez ajouter une photo juste après.</p>`); },
+  chaninfo: () => { const c = chanOf(S.chan); sheet('Canal', `<div class="center">${bigAv(c.name, c.avatar_url, c.id)}<h2>${esc(c.name)}</h2><p class="mut">${subs(c)}</p></div><div><button class="opt" data-a="chanlink">${I('user-plus')}<b>Copier le lien du canal</b></button>${c.mine ? `<button class="opt" data-a="editchan">${I('settings')}<b>Modifier le canal</b></button><button class="opt miss" data-a="delchan">${I('x')}<b>Supprimer le canal</b></button>` : ''}</div>`); },
+  editchan: again => { if (again !== true) draft = null; sheet('Modifier le canal', chanForm('savechan', 'Enregistrer', chanOf(S.chan))); },
+  editgroup: again => { if (again !== true) draft = null; const c = conv(S.chat); sheet('Modifier le groupe', `<form data-f="savegroup">${photoBlock('group', c.name, c.avatar_url, c.id)}<label>Nom du groupe<input id="gn2" maxlength="50" value="${esc(draft?.gn2 ?? c.name)}"></label><button class="b">Enregistrer</button></form>`); },
   delchan: () => sheet('Supprimer ce canal ?', '<p>Toutes ses publications seront effacées pour tout le monde. C’est définitif.</p><button class="b" data-a="delchanok">Supprimer le canal</button><button class="b alt" data-a="close">Garder le canal</button>'),
   delpost: id => sheet('Supprimer cette publication ?', `<p>Elle disparaîtra pour tous vos abonnés.</p><button class="b" data-a="delpostok" data-v="${esc(id)}">Supprimer</button><button class="b alt" data-a="close">Garder</button>`),
   new: () => sheet('Nouvelle discussion', `${finder('find', 'Chercher')}<div id="found"></div><button class="opt" data-a="newgroup">${I('users')}<b>Nouveau groupe</b></button><button class="opt" data-a="copy">${I('user-plus')}<b>Copier mon lien d’invitation</b></button>${contacts().length ? `<h3>Vos contacts</h3><div>${contacts().map(p => `<button class="opt" data-a="direct" data-v="${p.id}">${av(p.name, p.avatar_url, p.id)}<b class="cut">${esc(p.name)}</b></button>`).join('')}</div>` : ''}`),
   newgroup: () => { picked = new Map(); sheet('Nouveau groupe', `<label>Nom du groupe<input id="gn" maxlength="50" placeholder="Voyage de juillet"></label><h3>Qui en fait partie ?</h3>${finder('pick', 'Ajouter')}<div id="pk" style="max-height:32dvh;overflow:auto">${pickList()}</div><button class="b" data-a="creategroup">Créer le groupe</button>`); },
   info: () => {
     const c = conv(S.chat), l = people(c.id), adm = l.find(p => p.id === S.me.id)?.role === 'admin', g = c.kind === 'group';
-    sheet(g ? 'Infos du groupe' : 'Infos du contact', `<div class="center">${!g && other(c.id)?.avatar_url ? `<button data-a="bigpic" aria-label="Agrandir la photo">${pic(c, 'av xxl')}</button>` : pic(c, 'av xxl')}<h2>${esc(title(c))}</h2><p class="mut">${g ? l.length + (l.length > 1 ? ' membres' : ' membre') : other(c.id) ? '@' + esc(other(c.id).handle) : ''}</p>${!g && other(c.id)?.about ? `<p>${esc(other(c.id).about)}</p>` : ''}</div>
+    sheet(g ? 'Infos du groupe' : 'Infos du contact', `<div class="center">${bigAv(title(c), g ? c.avatar_url : other(c.id)?.avatar_url, g ? c.id : other(c.id)?.id || c.id)}<h2>${esc(title(c))}</h2><p class="mut">${g ? l.length + (l.length > 1 ? ' membres' : ' membre') : other(c.id) ? '@' + esc(other(c.id).handle) : ''}</p>${!g && other(c.id)?.about ? `<p>${esc(other(c.id).about)}</p>` : ''}</div>
       ${g && adm ? finder('addmember', 'Ajouter') : ''}${g ? `<div>${l.map(p => `<div class="opt">${av(p.name, p.avatar_url, p.id)}<span class="grow"><b class="cut" style="display:block">${esc(p.name)}${p.id === S.me.id ? ' (vous)' : ''}</b>${p.role === 'admin' ? '<span class="s mut">Administrateur</span>' : ''}</span>${p.id !== S.me.id ? ib('message-circle', 'direct', 'Écrire', p.id) + (adm ? ib('x', 'kick', 'Retirer du groupe', p.id) : '') : ''}</div>`).join('')}</div>` : ''}
-      <button class="opt" data-a="mute">${I(c.muted ? 'bell' : 'bell-off')}<b>${c.muted ? 'Réactiver les notifications' : 'Mettre en sourdine'}</b></button>${g ? `<button class="opt miss" data-a="leave">${I('log-out')}<b>Quitter le groupe</b></button>` : ''}`);
+      ${g && adm ? `<button class="opt" data-a="editgroup">${I('settings')}<b>Modifier le nom et la photo</b></button>` : ''}<button class="opt" data-a="mute">${I(c.muted ? 'bell' : 'bell-off')}<b>${c.muted ? 'Réactiver les notifications' : 'Mettre en sourdine'}</b></button>${g ? `<button class="opt miss" data-a="leave">${I('log-out')}<b>Quitter le groupe</b></button>` : ''}`);
   },
   act: id => { const m = S.msgs.get(S.chat)?.find(x => x.id === id); if (!m) return; const mine = m.reactions?.find(r => r.user_id === S.me.id)?.emoji;
     sheet('Message', `<div class="emo">${['👍', '❤️', '😂', '😮', '😢', '🙏'].map(e => `<button data-a="react" data-v="${id}|${e}" aria-pressed="${e === mine}">${e}</button>`).join('')}</div><div><button class="opt" data-a="reply" data-v="${id}">${I('reply')}<b>Répondre</b></button>${m.file_path ? `<button class="opt" data-a="download" data-v="${id}">${I('download')}<b>Télécharger</b></button>` : ''}${m.body ? `<button class="opt" data-a="copymsg" data-v="${id}">${I('type')}<b>Copier le texte</b></button>` : ''}${m.sender_id === S.me.id ? `<button class="opt miss" data-a="del" data-v="${id}">${I('x')}<b>Supprimer pour tout le monde</b></button>` : ''}</div>`); },
@@ -731,9 +740,9 @@ const A = {
   async cflip() { const t = call.room.localParticipant.getTrackPublication('camera')?.track; if (!t) return; call.back = !call.back; try { await t.restartTrack({ ...CAM, facingMode: call.back ? 'environment' : 'user' }); } catch { call.back = !call.back; toast('Pas d’autre caméra'); } tiles(); },
   async cshare() { const p = call.room.localParticipant; try { await p.setScreenShareEnabled(!p.isScreenShareEnabled); } catch (e) { if (e?.name !== 'NotAllowedError') throw e; } controls(); tiles(); },
   notif: () => pushed() ? sheets.notifs() : pushOn(), async pushoff() { await forgetPush(); mem.set('notif', 'non'); $('#sheet').close(); if (S.tab === 'settings') list(); toast('Notifications désactivées'); },
-  photo() { keepDraft(); input.accept = 'image/*'; input.multiple = false; input.value = ''; input.onchange = () => input.files[0] && cropPhoto(input.files[0]); input.click(); },
-  async nophoto() { keepDraft(); await setPhoto(null); toast('Photo retirée'); }, cropback: () => profileAgain(), savephoto: () => savePhoto(),
-  bigpic() { const p = other(S.chat); $('#view').innerHTML = `<div class="vb"><span class="grow cut">${esc(p.name)}</span>${ib('x', 'unview', 'Fermer')}</div><img src="${esc(p.avatar_url.replace(/=s\d+-c$/, '=s800-c'))}" alt="Photo de ${esc(p.name)}" referrerpolicy="no-referrer">`; $('#view').showModal(); },
+  photo(k) { keepDraft(); aim = aims[k](); input.accept = 'image/*'; input.multiple = false; input.value = ''; input.onchange = () => input.files[0] && cropPhoto(input.files[0]); input.click(); },
+  async nophoto(k) { keepDraft(); aim = aims[k](); await setPhoto(null); toast('Photo retirée'); }, cropback: () => { crop = null; aim.again(); }, savephoto: () => savePhoto(),
+  bigpic(url) { const n = $('#sheet .center h2')?.textContent || ''; $('#view').innerHTML = `<div class="vb"><span class="grow cut">${esc(n)}</span>${ib('x', 'unview', 'Fermer')}</div><img src="${esc(url.replace(/=s\d+-c$/, '=s800-c'))}" alt="Photo de ${esc(n)}" referrerpolicy="no-referrer">`; $('#view').showModal(); },
   pushlater() { mem.set('notif', 'plus-tard'); nudge(); }, pushon: () => pushOn(),
   story: openStory, sprev: () => stepStory(-1), snext: () => stepStory(1), sclose: () => $('#story').close(), ssound() { const v = $('#story video'); if (v) { v.muted = !v.muted; toast(v.muted ? 'Son coupé' : 'Son activé'); } },
   color(v) { color = v; $('#sx').style.background = v; document.querySelectorAll('.sw button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); },
@@ -744,7 +753,7 @@ const A = {
   async follow(id) { const c = chanOf(id), on = !c.following; await run(on ? sb.from('channel_follows').insert({ channel_id: id, user_id: S.me.id }) : sb.from('channel_follows').delete().eq('channel_id', id).eq('user_id', S.me.id)); toast(on ? 'Canal suivi' : 'Vous ne suivez plus ce canal'); await loadChans(); },
   async like(id) { const p = msgOf(id), on = !p.liked, set = v => { p.liked = v; p.likes += v ? 1 : -1; feed(); }; set(on); try { await run(on ? sb.from('post_likes').insert({ post_id: id, user_id: S.me.id }) : sb.from('post_likes').delete().eq('post_id', id).eq('user_id', S.me.id)); } catch (e) { if (e.code !== '23505') { set(!on); throw e; } } },
   moreposts: () => loadPosts(S.chan, true), chanlink() { const id = S.chan; $('#sheet').close(); return copy(`${location.origin}/?c=${id}`, 'Lien du canal copié'); },
-  async delchanok() { const id = S.chan; await run(sb.from('channels').delete().eq('id', id)); $('#sheet').close(); S.chan = null; S.posts.delete(id); S.chans = S.chans.filter(c => c.id !== id); draw(); toast('Canal supprimé'); },
+  async delchanok() { const id = S.chan, ph = chanOf(id)?.avatar_url?.split('/avatars/')[1]; if (ph) await sb.storage.from('avatars').remove([ph]); await run(sb.from('channels').delete().eq('id', id)); $('#sheet').close(); S.chan = null; S.posts.delete(id); S.chans = S.chans.filter(c => c.id !== id); draw(); toast('Canal supprimé'); },
   async delpostok(id) { const p = msgOf(id); await drop(p); await run(sb.from('posts').delete().eq('id', id)); S.posts.set(S.chan, S.posts.get(S.chan).filter(x => x !== p)); $('#sheet').close(); feed(); toast('Publication supprimée'); loadChans(); },
   filter(v) { S.filter = v; list(); }, reload() { S.failed = false; rows(); refresh(); }, chat: openChat,
   async older() { const o = $('#log'), h = o.scrollHeight - o.scrollTop, id = S.chat; await load(id, true); if (S.chat === id) { log(true); o.scrollTop = o.scrollHeight - h; } },
@@ -786,8 +795,9 @@ const F = {
     const c = await run(sb.rpc('start_direct', { p_other: x.user_id })); await run(sb.from('messages').insert({ id: crypto.randomUUID(), conversation_id: c, sender_id: S.me.id, body: `Réponse à votre statut ${about}\n${v}` }));
     if ($('#sr')) { $('#sr').value = ''; $('#sr').blur(); } holdStory(false); toast('Réponse envoyée'); soonRefresh();
   },
+  async savegroup() { const n = $('#gn2').value.trim(); if (!n) { toast('Donnez un nom au groupe'); return $('#gn2').focus(); } await run(sb.from('conversations').update({ name: n }).eq('id', S.chat).select('id').single()); draft = null; await refresh(); sheets.info(); toast('Groupe enregistré'); },
   async channel() { const n = $('#kn').value.trim(); if (!n) { toast('Donnez un nom au canal'); return $('#kn').focus(); } const id = await run(sb.rpc('create_channel', { p_name: n, p_description: $('#kd').value })); $('#sheet').close(); S.cq = ''; await A.chan(id); toast('Canal créé'); },
-  async savechan() { const n = $('#kn').value.trim(); if (!n) { toast('Donnez un nom au canal'); return $('#kn').focus(); } await run(sb.from('channels').update({ name: n, description: $('#kd').value.trim() || null }).eq('id', S.chan)); $('#sheet').close(); await loadChans(); feed(); toast('Canal enregistré'); },
+  async savechan() { const n = $('#kn').value.trim(); if (!n) { toast('Donnez un nom au canal'); return $('#kn').focus(); } await run(sb.from('channels').update({ name: n, description: $('#kd').value.trim() || null }).eq('id', S.chan)); draft = null; $('#sheet').close(); await loadChans(); feed(); toast('Canal enregistré'); },
   post() { const v = $('#txt').value.trim(); if (!v) return; const id = crypto.randomUUID(), m = { id, to: { k: 'chan', id: S.chan }, body: v }; wait.set(id, m); $('#txt').value = ''; grow(); $('#feed').scrollTop = 0; return publish(m); },
   async phone() { phone = $('#tel').value.trim(); const p = phone.replace(/[^\d+]/g, '').replace(/^00/, '+'); if (!/^\+\d{8,15}$/.test(p)) return toast('Commencez par l’indicatif, par exemple +33'); await run(sb.auth.signInWithOtp({ phone: p })); A.step('code'); },
   async code() { const token = $('#otp').value; if (token.length < 6) return toast('Le code contient six chiffres'); await run(sb.auth.verifyOtp({ phone: phone.replace(/[^\d+]/g, '').replace(/^00/, '+'), token, type: 'sms' })); },
