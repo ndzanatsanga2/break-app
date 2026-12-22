@@ -2,11 +2,16 @@
 // VERSION est l'empreinte des fichiers : lancer tools/version.sh avant chaque mise en ligne.
 const VERSION = 'd884dca3534b';
 const CACHE = 'break-app-' + VERSION, EXTRA = 'break-extra';
-const SHELL = ['/', '/boot.js', '/style.css', '/icons.js', '/config.js', '/app.js', '/vendor/supabase-2.121.0.js', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png', '/icons/badge-96.png',
-  '/fonts/figtree-latin-wght-normal.woff2', '/fonts/gabarito-latin-wght-normal.woff2', '/img/hero.jpg', '/img/i-appel.jpg', '/img/i-canal.jpg', '/img/i-groupe.jpg'];
+const FILES = {"/": "e5434be300a5cd2f", "/boot.js": "2092de102aeca457", "/style.css": "28959a80486fa052", "/icons.js": "622eab7441061c4d", "/config.js": "82686d02f76a414f", "/app.js": "5474acc5644b9601", "/vendor/supabase-2.121.0.js": "4ec3b7e87b1e41c3", "/manifest.webmanifest": "f26ee738c1dc6056", "/icons/icon.svg": "5d6e7d8c26261958", "/icons/icon-192.png": "8e053cf888ee50ea", "/icons/badge-96.png": "33cb36900e4ce2ce", "/fonts/figtree-latin-wght-normal.woff2": "4ba7d3d096695818", "/fonts/gabarito-latin-wght-normal.woff2": "780dd129f53815f2", "/img/hero.jpg": "7a3495c01f452a14", "/img/i-appel.jpg": "ee20fb797cf6f29d", "/img/i-canal.jpg": "27d7eb1287d72182", "/img/i-groupe.jpg": "616090a91635cd08"}; // empreinte de chaque fichier nécessaire à l'ouverture
+const SHELL = Object.keys(FILES);
 self.addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(CACHE); // tout ou rien : jamais un mélange de deux versions
-  await c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' }))); await self.skipWaiting();
+  // Pendant une mise en ligne, le site peut servir un ancien fichier quelques secondes : on refuse et on réessaiera.
+  const got = await Promise.all(SHELL.map(async u => {
+    const r = await fetch(u, { cache: 'reload' }), h = new Uint8Array(await crypto.subtle.digest('SHA-256', await r.clone().arrayBuffer()));
+    if (!r.ok || [...h.slice(0, 8)].map(x => x.toString(16).padStart(2, '0')).join('') !== FILES[u]) throw Error('version incomplète : ' + u); return [u, r];
+  }));
+  await Promise.all(got.map(([u, r]) => c.put(u, r))); await self.skipWaiting();
 })()));
 self.addEventListener('activate', e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== CACHE && k !== EXTRA) await caches.delete(k);
