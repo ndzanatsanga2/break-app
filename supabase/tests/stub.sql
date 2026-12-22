@@ -11,7 +11,7 @@ grant usage on schema auth, realtime, public to anon, authenticated;
 grant select, insert on realtime.messages to authenticated;
 alter default privileges in schema public grant all on tables to anon, authenticated;
 create schema storage;
-create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint);
+create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
 create table storage.objects (bucket_id text, name text);
 alter table storage.objects enable row level security;
 grant usage on schema storage to anon, authenticated;

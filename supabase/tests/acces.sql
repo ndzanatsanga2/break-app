@@ -210,9 +210,23 @@ select set_config('test.uid', :A, false); select public.drop_push('https://fcm.g
 insert into public.messages (conversation_id, sender_id, body) values (:'conv', :A, 'Coucou Bob') returning id as nm \gset
 select public.start_call(:'conv', true) as nc \gset
 reset role; set role service_role;
-select pg_temp.ok((select count(*) = 1 and min(title) = 'Awa' and min(body) = 'Coucou Bob' from public.push_targets('message', :'nm')), 'B est prévenu du message, son appareil est resté');
+select pg_temp.ok((select count(*) = 1 and min(title) = 'Awa' and min(body) = '' from public.push_targets('message', :'nm')), 'B est prévenu avec le nom seul, son appareil est resté');
+reset role; set role authenticated; select set_config('test.uid', :B, false); select public.save_push('https://fcm.googleapis.com/fcm/send/bob', :'k', :'au', true); select public.save_push('https://fcm.googleapis.com/fcm/send/bob', :'k', :'au');
+select set_config('test.uid', :A, false); reset role; set role service_role;
+select pg_temp.ok((select body = 'Coucou Bob' from public.push_targets('message', :'nm')), 'le texte s’affiche si B le choisit, et ce choix est gardé');
 select pg_temp.ok((select body = 'Appel vidéo entrant' from public.push_targets('call', :'nc')) and (select count(*) = 0 from public.push_targets('missed', :'nc')), 'B est prévenu de l’appel');
 reset role; set role authenticated; select public.leave_call(:'nc'); reset role; set role service_role;
 select pg_temp.ok((select body = 'Appel manqué' from public.push_targets('missed', :'nc')) and (select count(*) = 0 from public.push_targets('call', :'nc')), 'puis de l’appel manqué');
 reset role; update public.members set muted = true where conversation_id = :'conv' and user_id = :B; set role service_role;
 select pg_temp.ok((select count(*) = 0 from public.push_targets('message', :'nm')), 'rien en sourdine');
+-- Profil
+reset role; set role authenticated; select set_config('test.uid', :A, false);
+update public.profiles set about = 'Au soleil', avatar_url = 'https://ocqsblbvbaaxxorghhtp.supabase.co/storage/v1/object/public/avatars/' || :A || '/eeeeeeee-0000-4000-8000-00000000000a.jpg' where id = :A;
+select pg_temp.ok((select about = 'Au soleil' and avatar_url like '%00a.jpg' from public.profiles where id = :A), 'A change sa photo et sa présentation');
+select pg_temp.refuse('update public.profiles set avatar_url = ''https://pisteur.exemple/a.jpg''', 'photo hébergée ailleurs');
+select pg_temp.refuse(format('update public.profiles set avatar_url = %L', 'https://ocqsblbvbaaxxorghhtp.supabase.co/storage/v1/object/public/avatars/' || :B || '/eeeeeeee-0000-4000-8000-00000000000a.jpg'), 'utiliser la photo d’un autre');
+insert into storage.objects values ('avatars', :A || '/eeeeeeee-0000-4000-8000-00000000000a.jpg');
+select pg_temp.refuse(format('insert into storage.objects values (''avatars'', %L)', :B || '/eeeeeeee-0000-4000-8000-00000000000b.jpg'), 'déposer une photo chez un autre');
+select set_config('test.uid', :B, false); delete from storage.objects; update public.profiles set about = 'x' where id = :A;
+select pg_temp.ok((select about = 'Au soleil' from public.profiles where id = :A), 'B voit la présentation de A sans pouvoir la changer');
+reset role; select pg_temp.ok((select count(*) = 1 from storage.objects), 'B n’a pas pu effacer la photo de A');

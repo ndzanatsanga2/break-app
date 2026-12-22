@@ -159,3 +159,8 @@ a.b{text-decoration:none}#auth form{display:grid;gap:18px}#sheet form:not(.row){
 #tiles video+.face{display:none}.ctl .end:hover{background:#F04A72}#call .ctl .yes:hover{background:#27B98A}
 
 .nudge{display:flex;align-items:center;gap:10px;margin:0 16px 10px;padding:10px 4px 10px 14px;border-radius:16px;background:var(--soft);font-size:14px;line-height:1.3}.nudge .follow{padding:0 12px}
+
+/* Profil */
+.pf{display:flex;align-items:center;gap:18px}.pf .xxl{width:92px;height:92px;font-size:34px}.pf>div{display:grid;gap:4px;justify-items:start}.pf .miss{min-height:40px;padding:0 4px;font-weight:600}
+.crop{position:relative;width:260px;height:260px;margin:0 auto;border-radius:50%;overflow:hidden;background:var(--soft);cursor:grab;touch-action:none}.crop:active{cursor:grabbing}.crop img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none}
+input[type=range]{padding:0;height:36px;background:none;border:0;accent-color:var(--hib)}

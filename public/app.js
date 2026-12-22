@@ -57,8 +57,13 @@ function auth() {
   };
   $('#auth').innerHTML = `<div class="art" role="img" aria-label="Des amis discutent sous un grand arbre en forme de bulle"></div><div class="form">${V[step]()}</div>`;
 }
-const profileForm = (label, first) => `<form data-f="profile"><label>Nom affiché<input id="nom" autocomplete="name" maxlength="40" value="${esc(first && S.me.name === 'Nouveau membre' ? '' : S.me.name)}"></label>
-  <label>Identifiant<input id="han" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="24" placeholder="awa_kone" value="${esc(first ? '' : S.me.handle)}"><span class="s mut" style="font-weight:400">3 à 24 caractères : lettres sans accent, chiffres et _</span></label><button class="b">${label}</button></form>`;
+let draft = null; // saisie gardée pendant le choix de la photo
+const profileForm = (label, first) => { const v = draft || { name: first && S.me.name === 'Nouveau membre' ? '' : S.me.name, handle: first ? '' : S.me.handle, about: S.me.about || '' };
+  return `<form data-f="profile"><div class="pf">${av(S.me.name, S.me.avatar_url, S.me.id, 'av xxl')}<div><button type="button" class="b alt sm" data-a="photo">${I('camera')} ${S.me.avatar_url ? 'Changer la photo' : 'Ajouter une photo'}</button>${S.me.avatar_url ? '<button type="button" class="miss s" data-a="nophoto">Retirer la photo</button>' : ''}</div></div>
+  <label>Nom affiché<input id="nom" autocomplete="name" maxlength="40" value="${esc(v.name)}"></label>
+  <label>Identifiant<input id="han" autocapitalize="none" autocomplete="off" spellcheck="false" maxlength="24" placeholder="awa_kone" value="${esc(v.handle)}"><span class="s mut" style="font-weight:400">3 à 24 caractères : lettres sans accent, chiffres et _</span></label>
+  <label>À propos<input id="abo" maxlength="140" placeholder="Disponible, au travail, en voyage…" value="${esc(v.about)}"></label><button class="b">${label}</button></form>`; };
+const keepDraft = () => { if ($('#nom')) draft = { name: $('#nom').value, handle: $('#han').value, about: $('#abo').value }; };
 async function loadProviders() {
   try { const r = await fetch(CONFIG.url + '/auth/v1/settings', { headers: { apikey: CONFIG.key } }); if (!r.ok) throw 0; const x = (await r.json()).external; providers = { google: x.google, phone: x.phone }; }
   catch { providers = { error: true }; }
@@ -92,7 +97,7 @@ let rt; const soonRefresh = () => { clearTimeout(rt); rt = setTimeout(refresh, 2
 async function refresh() {
   const who = S.me?.id; if (!who) return;
   try {
-    const [convs, mem] = await Promise.all([run(sb.rpc('my_conversations')), all(() => sb.from('members').select('conversation_id,user_id,role,last_read_at,profiles(name,handle,avatar_url)').order('conversation_id').order('user_id'))]);
+    const [convs, mem] = await Promise.all([run(sb.rpc('my_conversations')), all(() => sb.from('members').select('conversation_id,user_id,role,last_read_at,profiles(name,handle,avatar_url,about)').order('conversation_id').order('user_id'))]);
     if (S.me?.id !== who) return;
     S.convs = convs; S.mem = new Map(); mem.forEach(m => { if (!S.mem.has(m.conversation_id)) S.mem.set(m.conversation_id, []); S.mem.get(m.conversation_id).push({ ...m.profiles, id: m.user_id, role: m.role, read: m.last_read_at }); });
     if (!S.ready) { S.ready = true; nudge(); }
@@ -170,8 +175,8 @@ function rail() {
 function list() {
   const h = (t, b = '') => `<div class="head"><h2>${t}</h2>${b}</div>`;
   if (S.tab === 'chats') { $('#list').innerHTML = h('Discussions', ib('plus', 'new', 'Nouvelle discussion')) + `<div class="find">${I('search')}<input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher" value="${esc(S.q)}"></div><div class="chips">${[['all', 'Toutes'], ['new', 'Non lues'], ['grp', 'Groupes']].map(([k, l]) => `<button data-a="filter" data-v="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join('')}</div><div id="nudge"></div><div class="body" id="rows"></div>`; nudge(); return rows(); }
-  if (S.tab === 'settings') return void ($('#list').innerHTML = h('Profil') + `<div class="body"><div class="it">${av(S.me.name, S.me.avatar_url, S.me.id, 'av xl')}<span><b style="font-size:20px">${esc(S.me.name)}</b><span class="sub">@${esc(S.me.handle)}</span></span></div>
-    ${[['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], [pushed() ? 'bell' : 'bell-off', 'notif', 'Notifications', pushed() ? 'Activées sur cet appareil' : 'Désactivées sur cet appareil'], ['settings', 'edit', 'Modifier mon profil', 'Nom et identifiant'], ['monitor-smartphone', 'install', 'Installer Break', 'Sur téléphone, tablette et ordinateur'], ['eye', 'demo', 'Voir la démonstration', 'Avec des personnes fictives']].map(([i, a, t, d]) => `<button class="it" data-a="${a}"><span class="ib" style="background:var(--soft)">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub">${d}</span></span></button>`).join('')}
+  if (S.tab === 'settings') return void ($('#list').innerHTML = h('Profil') + `<div class="body"><button class="it" data-a="edit">${av(S.me.name, S.me.avatar_url, S.me.id, 'av xl')}<span class="grow"><b class="cut" style="display:block;font-size:20px">${esc(S.me.name)}</b><span class="sub">@${esc(S.me.handle)}</span>${S.me.about ? `<span class="s" style="display:block">${esc(S.me.about)}</span>` : ''}</span>${I('chevron-right')}</button>
+    ${[['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], [pushed() ? 'bell' : 'bell-off', 'notif', 'Notifications', pushed() ? 'Activées sur cet appareil' : 'Désactivées sur cet appareil'], ['settings', 'edit', 'Modifier mon profil', 'Photo, nom, identifiant, à propos'], ['monitor-smartphone', 'install', 'Installer Break', 'Sur téléphone, tablette et ordinateur'], ['eye', 'demo', 'Voir la démonstration', 'Avec des personnes fictives']].map(([i, a, t, d]) => `<button class="it" data-a="${a}"><span class="ib" style="background:var(--soft)">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub">${d}</span></span></button>`).join('')}
     <button class="it miss" data-a="logout"><span class="ib">${I('log-out')}</span><b>Se déconnecter</b></button></div>`);
   if (S.tab === 'status') return void ($('#list').innerHTML = h('Statuts', ib('type', 'newstory', 'Statut texte') + ib('camera', 'storyfile', 'Photo ou vidéo')) + `<div class="body">${stsHTML()}</div>`);
   if (S.tab === 'channels') { $('#list').innerHTML = h('Canaux', ib('plus', 'newchan', 'Créer un canal')) + `<div class="find">${I('search')}<input id="cq" type="search" placeholder="Chercher un canal" aria-label="Chercher un canal" value="${esc(S.cq)}"></div><div class="body" id="crows"></div>`; return crows(); }
@@ -337,7 +342,7 @@ const input = Object.assign(document.createElement('input'), { type: 'file', mul
 const MAXS = { status: 200 * 1024 ** 2 }, maxOf = to => MAXS[to.k] || MAX;
 const here = () => S.tab === 'chats' && S.chat ? { k: 'chat', id: S.chat } : S.tab === 'channels' && chanOf(S.chan)?.mine ? { k: 'chan', id: S.chan } : null;
 const still = to => to.k === 'status' || here()?.id === to.id;
-function pick(accept, raw, to = here()) { input.accept = accept; input.value = ''; input.onchange = () => choose([...input.files], raw, to); input.click(); }
+function pick(accept, raw, to = here()) { input.accept = accept; input.multiple = true; input.value = ''; input.onchange = () => choose([...input.files], raw, to); input.click(); }
 let chosen = null;
 async function choose(files, raw, to = here()) {
   if (!files.length || !to) return;
@@ -489,6 +494,35 @@ async function loadPosts(id, older) {
   const c = chanOf(id); if (c?.unread > 0 && !document.hidden && !S.loadFail) { c.unread = 0; rail(); crows(); run(sb.rpc('read_channel', { p_channel: id })).catch(() => {}); }
 }
 
+/* ---------- Photo de profil ---------- */
+const BOX = 260; let crop = null; // { img, s, x, y } : échelle de base et décalage du centre
+const profileAgain = () => { crop = null; rail(); if (!$('#auth').hidden) { $('#sheet').close(); return auth(); } if (S.tab === 'settings') list(); sheet('Modifier mon profil', profileForm('Enregistrer')); };
+async function cropPhoto(f) {
+  const img = new Image(); img.src = URL.createObjectURL(f);
+  try { await img.decode(); if (!img.naturalWidth) throw 0; } catch { URL.revokeObjectURL(img.src); return toast('Cette image ne peut pas être ouverte'); }
+  crop = { img, s: BOX / Math.min(img.naturalWidth, img.naturalHeight), x: 0, y: 0 }; img.alt = ''; img.draggable = false;
+  sheet('Cadrer la photo', `<div class="crop" id="crop" tabindex="0" role="group" aria-label="Déplacez la photo avec le doigt, la souris ou les flèches"></div><label>Agrandir<input type="range" id="zoom" min="1" max="4" step="0.01" value="1"></label><button class="b" data-a="savephoto">Utiliser cette photo</button><button class="b alt" data-a="cropback">Annuler</button>`);
+  const o = $('#crop'), pts = new Map(); o.append(img); placeCrop();
+  o.onpointerdown = e => { o.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); };
+  o.onpointermove = e => { const p = pts.get(e.pointerId); if (!p) return; const far = () => { const [a, b] = [...pts.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); }, d = pts.size === 2 && far(); pts.set(e.pointerId, [e.clientX, e.clientY]); if (d) $('#zoom').value = $('#zoom').value * far() / d; else if (pts.size === 1) { crop.x += e.clientX - p[0]; crop.y += e.clientY - p[1]; } placeCrop(); };
+  o.onpointerup = o.onpointercancel = e => pts.delete(e.pointerId); o.onwheel = e => { e.preventDefault(); $('#zoom').value -= e.deltaY / 500; placeCrop(); };
+  o.onkeydown = e => { const m = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, -8], ArrowDown: [0, 8] }[e.key]; if (m) { e.preventDefault(); crop.x += m[0]; crop.y += m[1]; placeCrop(); } }; $('#zoom').oninput = placeCrop;
+}
+// La photo couvre toujours tout le cadre.
+function placeCrop() {
+  const c = crop, z = c.s * $('#zoom').value, w = c.img.naturalWidth * z, h = c.img.naturalHeight * z, lim = (v, m) => Math.max(-m, Math.min(m, v)); c.x = lim(c.x, (w - BOX) / 2); c.y = lim(c.y, (h - BOX) / 2);
+  Object.assign(c.img.style, { width: w + 'px', height: h + 'px', left: (BOX - w) / 2 + c.x + 'px', top: (BOX - h) / 2 + c.y + 'px' }); c.z = z; c.sx = ((w - BOX) / 2 - c.x) / z; c.sy = ((h - BOX) / 2 - c.y) / z;
+}
+async function savePhoto() {
+  const c = document.createElement('canvas'), k = crop; c.width = c.height = 512; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 512, 512); g.drawImage(k.img, k.sx, k.sy, BOX / k.z, BOX / k.z, 0, 0, 512, 512);
+  const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .88)), path = `${S.me.id}/${crypto.randomUUID()}.jpg`, a = sb.storage.from('avatars');
+  await run(a.upload(path, b, { contentType: 'image/jpeg', cacheControl: '31536000' })); await setPhoto(a.getPublicUrl(path).data.publicUrl); toast('Photo enregistrée');
+}
+async function setPhoto(url) {
+  const old = S.me.avatar_url?.split('/avatars/')[1]; S.me = await run(sb.from('profiles').update({ avatar_url: url }).eq('id', S.me.id).select().single());
+  if (old?.startsWith(S.me.id)) sb.storage.from('avatars').remove([old]).then(() => {}); profileAgain();
+}
+
 /* ---------- Notifications ---------- */
 const mem = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
@@ -504,7 +538,7 @@ async function subscribePush() {
   let sub = await reg.pushManager.getSubscription(); const old = sub?.options?.applicationServerKey;
   if (old && String(new Uint8Array(old)) !== String(key)) { await sub.unsubscribe(); sub = null; }
   sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  const j = sub.toJSON(); await run(sb.rpc('save_push', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth }));
+  const j = sub.toJSON(); await run(sb.rpc('save_push', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_text: mem.get('notif-texte') === 'oui' }));
 }
 async function pushOn() {
   if (!canPush()) return apple && !installed() ? sheet('Installez d’abord Break', '<p>Sur iPhone, les notifications marchent seulement quand Break est sur l’écran d’accueil.</p><p>Dans <b>Safari</b>, touchez Partager puis <b>Sur l’écran d’accueil</b>. Ouvrez ensuite Break avec sa nouvelle icône et revenez ici.</p><button class="b" data-a="close">D’accord</button>') : toast('Ce navigateur ne propose pas les notifications');
@@ -668,13 +702,14 @@ const sheets = {
   newgroup: () => { picked = new Map(); sheet('Nouveau groupe', `<label>Nom du groupe<input id="gn" maxlength="50" placeholder="Voyage de juillet"></label><h3>Qui en fait partie ?</h3>${finder('pick', 'Ajouter')}<div id="pk" style="max-height:32dvh;overflow:auto">${pickList()}</div><button class="b" data-a="creategroup">Créer le groupe</button>`); },
   info: () => {
     const c = conv(S.chat), l = people(c.id), adm = l.find(p => p.id === S.me.id)?.role === 'admin', g = c.kind === 'group';
-    sheet(g ? 'Infos du groupe' : 'Infos du contact', `<div class="center">${pic(c, 'av xxl')}<h2>${esc(title(c))}</h2><p class="mut">${g ? l.length + (l.length > 1 ? ' membres' : ' membre') : other(c.id) ? '@' + esc(other(c.id).handle) : ''}</p></div>
+    sheet(g ? 'Infos du groupe' : 'Infos du contact', `<div class="center">${!g && other(c.id)?.avatar_url ? `<button data-a="bigpic" aria-label="Agrandir la photo">${pic(c, 'av xxl')}</button>` : pic(c, 'av xxl')}<h2>${esc(title(c))}</h2><p class="mut">${g ? l.length + (l.length > 1 ? ' membres' : ' membre') : other(c.id) ? '@' + esc(other(c.id).handle) : ''}</p>${!g && other(c.id)?.about ? `<p>${esc(other(c.id).about)}</p>` : ''}</div>
       ${g && adm ? finder('addmember', 'Ajouter') : ''}${g ? `<div>${l.map(p => `<div class="opt">${av(p.name, p.avatar_url, p.id)}<span class="grow"><b class="cut" style="display:block">${esc(p.name)}${p.id === S.me.id ? ' (vous)' : ''}</b>${p.role === 'admin' ? '<span class="s mut">Administrateur</span>' : ''}</span>${p.id !== S.me.id ? ib('message-circle', 'direct', 'Écrire', p.id) + (adm ? ib('x', 'kick', 'Retirer du groupe', p.id) : '') : ''}</div>`).join('')}</div>` : ''}
       <button class="opt" data-a="mute">${I(c.muted ? 'bell' : 'bell-off')}<b>${c.muted ? 'Réactiver les notifications' : 'Mettre en sourdine'}</b></button>${g ? `<button class="opt miss" data-a="leave">${I('log-out')}<b>Quitter le groupe</b></button>` : ''}`);
   },
   act: id => { const m = S.msgs.get(S.chat)?.find(x => x.id === id); if (!m) return; const mine = m.reactions?.find(r => r.user_id === S.me.id)?.emoji;
     sheet('Message', `<div class="emo">${['👍', '❤️', '😂', '😮', '😢', '🙏'].map(e => `<button data-a="react" data-v="${id}|${e}" aria-pressed="${e === mine}">${e}</button>`).join('')}</div><div><button class="opt" data-a="reply" data-v="${id}">${I('reply')}<b>Répondre</b></button>${m.file_path ? `<button class="opt" data-a="download" data-v="${id}">${I('download')}<b>Télécharger</b></button>` : ''}${m.body ? `<button class="opt" data-a="copymsg" data-v="${id}">${I('type')}<b>Copier le texte</b></button>` : ''}${m.sender_id === S.me.id ? `<button class="opt miss" data-a="del" data-v="${id}">${I('x')}<b>Supprimer pour tout le monde</b></button>` : ''}</div>`); },
-  edit: () => sheet('Modifier mon profil', profileForm('Enregistrer')),
+  edit: () => { draft = null; sheet('Modifier mon profil', profileForm('Enregistrer')); },
+  notifs: () => sheet('Notifications', `<label class="opt" style="display:flex"><span class="grow">Afficher le texte des messages<span class="s mut" style="display:block;font-weight:400">Sinon, seul le nom de la personne apparaît.</span></span><input type="checkbox" id="ptext" ${mem.get('notif-texte') === 'oui' ? 'checked' : ''}></label>${apple ? '<p class="s mut">L’iPhone ajoute toujours « from Break » sous le nom. Break ne peut pas le retirer.</p>' : ''}<button class="b alt" data-a="pushoff">Désactiver sur cet appareil</button>`),
   install: () => sheet('Installer Break', `<div class="row"><img src="/icons/icon.svg" alt="" width="72" height="72"><p class="grow">L’icône s’ajoute à votre écran d’accueil et Break s’ouvre en plein écran.</p></div>${installer ? '<button class="b" data-a="doinstall">Installer maintenant</button>' : ''}<p><b>Android et ordinateur.</b> Dans Chrome ou Edge, ouvrez le menu du navigateur et choisissez Installer.</p><p><b>iPhone.</b> Dans Safari, touchez Partager puis Sur l’écran d’accueil.</p>`),
 };
 
@@ -695,7 +730,10 @@ const A = {
   async ccam() { const p = call.room.localParticipant; try { await p.setCameraEnabled(!p.isCameraEnabled, CAM); } catch { toast('Caméra indisponible, vérifiez l’autorisation'); } controls(); tiles(); },
   async cflip() { const t = call.room.localParticipant.getTrackPublication('camera')?.track; if (!t) return; call.back = !call.back; try { await t.restartTrack({ ...CAM, facingMode: call.back ? 'environment' : 'user' }); } catch { call.back = !call.back; toast('Pas d’autre caméra'); } tiles(); },
   async cshare() { const p = call.room.localParticipant; try { await p.setScreenShareEnabled(!p.isScreenShareEnabled); } catch (e) { if (e?.name !== 'NotAllowedError') throw e; } controls(); tiles(); },
-  async notif() { if (!pushed()) return pushOn(); await forgetPush(); mem.set('notif', 'non'); list(); toast('Notifications désactivées'); },
+  notif: () => pushed() ? sheets.notifs() : pushOn(), async pushoff() { await forgetPush(); mem.set('notif', 'non'); $('#sheet').close(); if (S.tab === 'settings') list(); toast('Notifications désactivées'); },
+  photo() { keepDraft(); input.accept = 'image/*'; input.multiple = false; input.value = ''; input.onchange = () => input.files[0] && cropPhoto(input.files[0]); input.click(); },
+  async nophoto() { keepDraft(); await setPhoto(null); toast('Photo retirée'); }, cropback: () => profileAgain(), savephoto: () => savePhoto(),
+  bigpic() { const p = other(S.chat); $('#view').innerHTML = `<div class="vb"><span class="grow cut">${esc(p.name)}</span>${ib('x', 'unview', 'Fermer')}</div><img src="${esc(p.avatar_url.replace(/=s\d+-c$/, '=s800-c'))}" alt="Photo de ${esc(p.name)}" referrerpolicy="no-referrer">`; $('#view').showModal(); },
   pushlater() { mem.set('notif', 'plus-tard'); nudge(); }, pushon: () => pushOn(),
   story: openStory, sprev: () => stepStory(-1), snext: () => stepStory(1), sclose: () => $('#story').close(), ssound() { const v = $('#story video'); if (v) { v.muted = !v.muted; toast(v.muted ? 'Son coupé' : 'Son activé'); } },
   color(v) { color = v; $('#sx').style.background = v; document.querySelectorAll('.sw button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); },
@@ -754,10 +792,10 @@ const F = {
   async phone() { phone = $('#tel').value.trim(); const p = phone.replace(/[^\d+]/g, '').replace(/^00/, '+'); if (!/^\+\d{8,15}$/.test(p)) return toast('Commencez par l’indicatif, par exemple +33'); await run(sb.auth.signInWithOtp({ phone: p })); A.step('code'); },
   async code() { const token = $('#otp').value; if (token.length < 6) return toast('Le code contient six chiffres'); await run(sb.auth.verifyOtp({ phone: phone.replace(/[^\d+]/g, '').replace(/^00/, '+'), token, type: 'sms' })); },
   async profile() {
-    const name = $('#nom').value.trim(), handle = $('#han').value.trim().replace(/^@/, '').toLowerCase(), first = !$('#auth').hidden;
+    const name = $('#nom').value.trim(), about = $('#abo').value.trim() || null, handle = $('#han').value.trim().replace(/^@/, '').toLowerCase(), first = !$('#auth').hidden;
     if (!name) { toast('Indiquez votre nom'); return $('#nom').focus(); }
     if (!/^[a-z0-9_]{3,24}$/.test(handle) || autoHandle(handle)) { toast('Identifiant : 3 à 24 lettres sans accent, chiffres ou _'); return $('#han').focus(); }
-    S.me = await run(sb.from('profiles').update({ name, handle }).eq('id', S.me.id).select().single());
+    S.me = await run(sb.from('profiles').update({ name, handle, about }).eq('id', S.me.id).select().single()); draft = null;
     if (first) enter(); else { $('#sheet').close(); draw(); toast('Profil enregistré'); }
   },
   async find() { const p = await lookup(); if (p) $('#found').innerHTML = `<button class="opt" data-a="direct" data-v="${p.id}">${av(p.name, p.avatar_url, p.id)}<span class="grow"><b class="cut" style="display:block">${esc(p.name)}</b><span class="s mut">@${esc(p.handle)}</span></span><span class="follow" style="display:grid;place-items:center">Écrire</span></button>`; },
@@ -771,7 +809,7 @@ async function guard(el, fn) { if (busy.has(el)) return; busy.add(el); try { awa
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) guard(b, () => A[b.dataset.a](b.dataset.v)); else if (e.target.id === 'sheet') e.target.close(); });
 document.addEventListener('submit', e => { e.preventDefault(); const f = e.target.dataset.f; if (f === 'send') F.send(); else guard(e.target, F[f]); });
 document.addEventListener('keydown', e => { if (story && e.target.id !== 'sr' && !$('#sheet').open && /^Arrow(Left|Right)$/.test(e.key)) return stepStory(e.key === 'ArrowRight' ? 1 : -1); if (e.target.id === 'txt' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover:hover)').matches) { e.preventDefault(); e.target.form.requestSubmit(); } });
-document.addEventListener('change', e => { if (e.target.closest('#pk')) { const p = [...contacts(), ...picked.values()].find(x => x.id === e.target.value); e.target.checked ? picked.set(p.id, p) : picked.delete(p.id); } });
+document.addEventListener('change', e => { if (e.target.id === 'ptext') { const on = e.target.checked, set = v => mem.set('notif-texte', v ? 'oui' : 'non'); set(on); guard(e.target, () => subscribePush().then(() => toast(on ? 'Texte affiché' : 'Nom seul affiché'), x => { set(!on); e.target.checked = !on; throw x; })); } if (e.target.closest('#pk')) { const p = [...contacts(), ...picked.values()].find(x => x.id === e.target.value); e.target.checked ? picked.set(p.id, p) : picked.delete(p.id); } });
 let cqT; document.addEventListener('input', e => { if (e.target.id === 'cq') { S.cq = e.target.value; crows(); clearTimeout(cqT); cqT = setTimeout(loadChans, 300); } if (e.target.id === 'q') { S.q = e.target.value; rows(); } if (e.target.id === 'txt') { grow(); if (e.target.value.trim()) typed(); } if (e.target.id === 'otp') e.target.value = e.target.value.replace(/\D/g, ''); });
 
 /* ---------- Démarrage ---------- */

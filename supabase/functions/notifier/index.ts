@@ -30,7 +30,7 @@ Deno.serve(async req => {
     await Promise.all((data ?? []).map(async (t: Record<string, string>) => {
       try {
         const d = webpush.generateRequestDetails({ endpoint: t.endpoint, keys: { p256dh: t.p256dh, auth: t.auth } },
-          JSON.stringify({ kind: b.kind, title: t.title, body: t.body, tag: t.tag, url: t.url }),
+          JSON.stringify({ kind: b.kind, title: t.title, body: t.body, tag: t.tag, url: t.url, icon: t.icon }),
           { vapidDetails: { subject: 'https://break-app-vert.vercel.app', publicKey: c.public_key, privateKey: c.private_key }, TTL: call ? 40 : 86400, urgency: 'high' });
         const r = await fetch(d.endpoint, { method: 'POST', headers: d.headers as HeadersInit, body: d.body, redirect: 'error', signal: AbortSignal.timeout(10000) });
         if (r.ok) sent++; else { if (r.status === 404 || r.status === 410) gone.push(t.endpoint); console.error('envoi', r.status, new URL(t.endpoint).host, (await r.text()).slice(0, 200)); }
