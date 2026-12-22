@@ -39,7 +39,17 @@ for key, name, h, k, au, au2, act, on in T:
     sel = ':root,' if key == 'majorelle' else ''
     css.append(f"{sel}:root[data-theme={key}]{{color-scheme:{'dark' if key == 'minuit' else 'light'};--au:{au};--au2:{au2};--act:{act};--on:{on};{vars_(L)}}}")
     css.append(f"{':root[data-mode=dark],' if sel else ''}:root[data-theme={key}][data-mode=dark]{{color-scheme:dark;{vars_(D)}}}")
+# Couleurs de bulles au choix : chacune apporte ses propres teintes de texte, donc reste lisible avec tous les thèmes.
+B = [('bleu', 'Bleu', 212, 1), ('turquoise', 'Turquoise', 180, .8), ('vert', 'Vert', 138, .8), ('jaune', 'Jaune', 47, 1), ('orange', 'Orange', 25, 1), ('rouge', 'Rouge', 4, 1), ('rose', 'Rose', 332, 1), ('violet', 'Violet', 266, 1), ('blanc', 'Blanc', 230, 0)]
+for key, name, h, k in B:
+    for mode, sel in (('clair', ''), ('sombre', ':root[data-mode=dark] ')):
+        d = mode == 'sombre'; bg = (hx(h, 58 * k, 21 if 40 < h < 200 else 25) if key != 'blanc' else '#3A3B45') if d else (hx(h, 92 * k, 86) if key != 'blanc' else '#FFFFFF')
+        v = dict(ink='#F6F6FA', mut=hx(h, 30 * k, 83), acc=hx(h, 90 * k, 82), red='#FFB0BC', seen='#9CC2FF' if 130 < h < 200 else '#4ADE80') if d else dict(ink=hx(h, 50 * k, 12), mut=hx(h, 30 * k, 29), acc=hx(h, 75 * k, 28), red='#9C0F2A', seen='#1D4ED8' if 130 < h < 200 else '#067A38')
+        for a, m in (('ink', 7), ('mut', 4.5), ('acc', 4.5), ('red', 4.5), ('seen', 3)):
+            if cr(v[a], bg) < m: bad.append(f'bulle {name} {mode} : {a} = {cr(v[a], bg):.2f}')
+        inner = ';'.join(f'--{n}:{c}' for n, c in v.items()) + f";--meta:{v['mut']};color:{v['ink']}"
+        css.append(f'{sel}[data-bme={key}]{{--mine:{bg}}}{sel}[data-bot={key}]{{--other:{bg}}}{sel}[data-bme={key}] .m.me,{sel}[data-bot={key}] .m:not(.me){{{inner}}}')
 assert not bad, '\n'.join(bad)
 open('themes.css', 'w').write('\n'.join(css) + '\n')
-open('themes.js', 'w').write('// Écrit par tools/themes.py\nconst THEMES = ' + json.dumps([[t[0], t[1], t[4], t[6]] for t in T], ensure_ascii=False) + ';\n')
+open('themes.js', 'w').write('// Écrit par tools/themes.py\nconst THEMES = ' + json.dumps([[t[0], t[1], t[4], t[6]] for t in T], ensure_ascii=False) + ';\nconst BULLES = ' + json.dumps([[b[0], b[1]] for b in B], ensure_ascii=False) + ';\n')
 print(len(T), 'thèmes lisibles en clair et en sombre')
