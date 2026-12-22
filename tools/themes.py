@@ -28,6 +28,7 @@ css, bad = ['/* Écrit par tools/themes.py : ne pas modifier à la main. */'], [
 for key, name, h, k, au, au2, act, on in T:
     L, D = light(h, k), dark(h, k); L['acc'] = au
     cool = 140 < h < 200; L['seen'], D['seen'] = ('#1D4ED8', '#9CC2FF') if cool else ('#067A38', '#4ADE80') # coches d'un message lu
+    L['fil'], D['fil'] = '.12', '.18' # force du filigrane
     if key == 'minuit': D.update(bg='#000000', chat='#000000', soft='#17151F', other='#17151F', line='#272336'); L = dict(D)
     for mode, v in (('clair', L), ('sombre', D)):
         for a, b, m in (('ink', 'bg', 7), ('ink', 'chat', 7), ('ink', 'soft', 7), ('ink', 'mine', 7), ('ink', 'other', 7), ('mut', 'bg', 4.5), ('mut', 'soft', 4.5), ('mut', 'chat', 4.5), ('red', 'bg', 4.5), ('red', 'other', 4.5), ('acc', 'mine', 3), ('seen', 'mine', 3), ('meta', 'mine', 4.5), ('acc', 'bg', 4.5), ('meta', 'mine', 4.5)):
