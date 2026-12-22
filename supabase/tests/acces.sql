@@ -89,3 +89,18 @@ reset role; set role authenticated; select set_config('test.uid', :A, false);
 delete from storage.objects; select public.delete_message(:'fm');
 select pg_temp.ok((select file_path is null and file_name is null from public.messages where id = :'fm'), 'fichier détaché à la suppression');
 reset role; select pg_temp.ok((select count(*) = 0 from storage.objects), 'A efface son fichier');
+-- Gros fichiers : plafonds et accès.
+set role authenticated; select set_config('test.uid', :A, false);
+select public.start_upload(:'f', 3::bigint * 1073741824, 'video/mp4'); select public.start_upload(:'f', 3::bigint * 1073741824, 'video/mp4');
+select pg_temp.ok((select count(*) = 1 from public.uploads), 'une reprise ne compte pas deux fois');
+select pg_temp.refuse(format('select public.start_upload(%L, 5368709121, ''video/mp4'')', replace(:'f', 'dddddddd', 'dddddd00')), 'plus de 5 Go');
+select pg_temp.refuse(format('select public.start_upload(%L, 1, ''video/mp4'')', replace(:'f', '/' || :A, '/' || :B)), 'envoyer dans le dossier d’un autre');
+select pg_temp.refuse('insert into public.uploads values (''x'', auth.uid(), 1, ''a/b'')', 'contourner les plafonds');
+select pg_temp.refuse('delete from public.uploads', 'effacer ses envois du compteur');
+select public.start_upload(replace(:'f', 'dddddddd', 'dddddd0' || i), 5::bigint * 1073741824, 'video/mp4') from generate_series(1, 3) i;
+select pg_temp.refuse(format('select public.start_upload(%L, 5368709120, ''video/mp4'')', replace(:'f', 'dddddddd', 'dddddd09')), 'plus de 20 Go par jour');
+select public.end_upload(:'f');
+select set_config('test.uid', :B, false);
+select pg_temp.ok((select count(*) = 0 from public.uploads), 'B ne voit pas les envois de A');
+reset role; set role anon;
+select pg_temp.refuse(format('select public.start_upload(%L, 1, ''a/b'')', :'f'), 'visiteur envoie un fichier');

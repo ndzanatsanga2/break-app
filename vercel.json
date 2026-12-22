@@ -22,7 +22,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' blob: https://ocqsblbvbaaxxorghhtp.supabase.co; connect-src 'self' https://ocqsblbvbaaxxorghhtp.supabase.co wss://ocqsblbvbaaxxorghhtp.supabase.co; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+          "value": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' https: data: blob:; media-src 'self' blob: https://ocqsblbvbaaxxorghhtp.supabase.co https://8f74560ef076c7930c8de7fa24d84016.r2.cloudflarestorage.com; connect-src 'self' https://ocqsblbvbaaxxorghhtp.supabase.co wss://ocqsblbvbaaxxorghhtp.supabase.co https://8f74560ef076c7930c8de7fa24d84016.r2.cloudflarestorage.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
         }
       ]
     },
