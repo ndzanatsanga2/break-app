@@ -197,3 +197,22 @@ select set_config('test.uid', :A, false); select public.leave_call(:'ca3');
 select pg_temp.ok((select ended_at is null and live = 1 from public.my_calls() where id = :'ca3'), 'en groupe, l’appel continue');
 select set_config('test.uid', :B, false); select public.leave_call(:'ca3');
 select pg_temp.ok((select ended_at is not null from public.my_calls() where id = :'ca3'), 'il finit quand le dernier part');
+-- Notifications
+reset role; delete from public.push_subs; set role authenticated; select set_config('test.uid', :B, false);
+select repeat('a', 87) as k, repeat('b', 22) as au \gset
+select public.save_push('https://fcm.googleapis.com/fcm/send/bob', :'k', :'au');
+select pg_temp.refuse(format('select public.save_push(''https://interne.exemple/x'', %L, %L)', :'k', :'au'), 'faire écrire le serveur ailleurs');
+select pg_temp.refuse(format('select public.save_push(''https://fcm.googleapis.com.pirate.fr/x'', %L, %L)', :'k', :'au'), 'imiter un service connu');
+select pg_temp.refuse('select * from public.push_subs', 'lire les appareils');
+select pg_temp.refuse('select * from public.push_config()', 'lire les clés de notification');
+select pg_temp.refuse(format('select * from public.push_targets(''message'', %L)', :'msg'), 'lire les destinataires');
+select set_config('test.uid', :A, false); select public.drop_push('https://fcm.googleapis.com/fcm/send/bob');
+insert into public.messages (conversation_id, sender_id, body) values (:'conv', :A, 'Coucou Bob') returning id as nm \gset
+select public.start_call(:'conv', true) as nc \gset
+reset role; set role service_role;
+select pg_temp.ok((select count(*) = 1 and min(title) = 'Awa' and min(body) = 'Coucou Bob' from public.push_targets('message', :'nm')), 'B est prévenu du message, son appareil est resté');
+select pg_temp.ok((select body = 'Appel vidéo entrant' from public.push_targets('call', :'nc')) and (select count(*) = 0 from public.push_targets('missed', :'nc')), 'B est prévenu de l’appel');
+reset role; set role authenticated; select public.leave_call(:'nc'); reset role; set role service_role;
+select pg_temp.ok((select body = 'Appel manqué' from public.push_targets('missed', :'nc')) and (select count(*) = 0 from public.push_targets('call', :'nc')), 'puis de l’appel manqué');
+reset role; update public.members set muted = true where conversation_id = :'conv' and user_id = :B; set role service_role;
+select pg_temp.ok((select count(*) = 0 from public.push_targets('message', :'nm')), 'rien en sourdine');
