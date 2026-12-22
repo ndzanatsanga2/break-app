@@ -19,6 +19,14 @@ Puis ouvrir http://localhost:8000.
 - `public/sw.js`, `public/manifest.webmanifest` : installation et mode hors ligne
 - `vercel.json` : déploiement statique du dossier `public`
 
+## Base de données
+
+`supabase/migrations` contient les comptes, discussions, groupes et messages (étape 2, pas encore branchés à l'interface). Les règles d'accès se testent sur un PostgreSQL local :
+
+```bash
+supabase/tests/run.sh
+```
+
 ## Étapes
 
 1. Site en ligne et installable (fait)
