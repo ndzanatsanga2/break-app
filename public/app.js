@@ -219,7 +219,7 @@ function pane() {
     const [i, t, d] = S.tab === 'settings' ? ['profil', 'Break, partout avec vous', 'Installez l’application pour la retrouver sur votre écran d’accueil.'] : ['amis', 'Choisissez une discussion', 'Ou réunissez tout le monde dans un groupe.'];
     return void ($('#pane').innerHTML = `<div class="empty"><img src="/img/${i}.webp" alt=""><h2>${t}</h2><p class="mut">${d}</p>${S.tab === 'settings' ? '<button class="b sm" data-a="install">Installer</button>' : '<button class="b sm" data-a="newgroup">Créer un groupe</button>'}</div>`);
   }
-  $('#pane').innerHTML = `<header class="bar">${ib('arrow-left', 'back', 'Retour').replace('"ib"', '"ib back"')}<button class="who" data-a="info" id="hd"></button>${ib('phone', 'call', 'Appel audio', c.id)}${ib('video', 'vcall', 'Appel vidéo', c.id)}${ib('ellipsis-vertical', 'info', 'Infos')}</header><div id="oncall"></div><div id="log" tabindex="0" aria-label="Messages"></div><div id="rep"></div><div id="foot"></div>`;
+  $('#pane').innerHTML = `<header class="bar">${ib('arrow-left', 'back', 'Retour').replace('"ib"', '"ib back"')}<button class="who" data-a="info" id="hd"></button>${ib('phone', 'call', 'Appel audio', c.id)}${ib('video', 'vcall', 'Appel vidéo', c.id)}${ib('ellipsis-vertical', 'info', 'Infos')}${ib('x', 'back', 'Fermer la discussion').replace('"ib"', '"ib shut"')}</header><div id="oncall"></div><div id="log" tabindex="0" aria-label="Messages"></div><div id="rep"></div><div id="foot"></div>`;
   foot(); head(); log(); onCallBar();
 }
 const COMP = ph => `<form id="comp" data-f="${ph[0]}">${ib('smile', 'emoji', 'Émojis')}<textarea id="txt" rows="1" maxlength="8000" placeholder="${ph[1]}" aria-label="${ph[1]}"></textarea>${ib('paperclip', 'attach', 'Joindre une photo, une vidéo ou un fichier')}${ph[0] === 'send' ? `<button type="button" class="ib go mic" data-a="voice" aria-label="Enregistrer un message vocal" title="Message vocal">${I('mic')}</button>` : ''}<button class="ib go ${ph[0] === 'send' ? 'send' : ''}" aria-label="${ph[0] === 'send' ? 'Envoyer' : 'Publier'}">${I('send')}</button></form><div id="emos"></div>`;
@@ -553,7 +553,7 @@ function crows() {
   o.innerHTML = part('Mes canaux', l.filter(c => c.mine)) + part('Suivis', l.filter(c => c.following)) + part('À découvrir', l.filter(c => !c.mine && !c.following)) || `<div class="empty">${q ? '<p class="mut">Aucun canal ne porte ce nom.</p>' : '<img src="/img/canal.webp" alt=""><h3>Créez le premier canal</h3><p class="mut">Vous publiez, vos abonnés lisent et réagissent.</p><button class="b sm" data-a="newchan">Créer un canal</button>'}</div>`;
 }
 function chanPane(c) {
-  $('#pane').innerHTML = `<header class="bar">${ib('arrow-left', 'back', 'Retour').replace('"ib"', '"ib back"')}<div class="who" id="ch"></div><span id="cf"></span>${ib('ellipsis-vertical', 'chaninfo', 'Options du canal')}</header><div class="feed" id="feed" tabindex="0" aria-label="Publications"></div>${c.mine ? COMP(['post', 'Écrire à vos abonnés']) : ''}`;
+  $('#pane').innerHTML = `<header class="bar">${ib('arrow-left', 'back', 'Retour').replace('"ib"', '"ib back"')}<div class="who" id="ch"></div><span id="cf"></span>${ib('ellipsis-vertical', 'chaninfo', 'Options du canal')}${ib('x', 'back', 'Fermer le canal').replace('"ib"', '"ib shut"')}</header><div class="feed" id="feed" tabindex="0" aria-label="Publications"></div>${c.mine ? COMP(['post', 'Écrire à vos abonnés']) : ''}`;
   chanHead(); feed();
 }
 function chanHead() {
@@ -1131,6 +1131,26 @@ const busy = new WeakSet();
 async function guard(el, fn) { if (busy.has(el)) return; busy.add(el); try { await fn(); } catch (e) { toast(explain(e)); } finally { busy.delete(el); } }
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) guard(b, () => A[b.dataset.a](b.dataset.v)); else if (e.target.id === 'sheet') e.target.close(); });
 document.addEventListener('submit', e => { e.preventDefault(); const f = e.target.dataset.f; if (f === 'send') F.send(); else guard(e.target, F[f]); });
+/* Bouton ou geste « retour » du téléphone : ferme ce qui est ouvert au-dessus, au lieu de quitter Break. Une étape d'historique par écran ouvert. */
+const noEmos = () => { const o = $('#emos'); return !!o?.innerHTML && !(o.innerHTML = ''); };
+const TRAIL = {
+  n: history.state?.n || 0, busy: 0,
+  layers: () => [$('#app').classList.contains('open') && !$('#app').hidden && 'pane', ...['story', 'view', 'sheet', 'call'].map(k => $('#' + k).open && k)].filter(Boolean),
+  sync() {
+    if (this.busy) return; const want = this.layers().length;
+    while (this.n < want) history.pushState({ n: ++this.n }, '');
+    if (this.n > want) { this.busy = setTimeout(() => { this.busy = 0; this.n = history.state?.n || 0; }, 700); history.go(want - this.n); }
+  },
+  pop(e) {
+    this.n = e.state?.n || 0; if (this.busy) { clearTimeout(this.busy); this.busy = 0; return this.sync(); }
+    const l = this.layers(); while (l.length > this.n) { const k = l.pop(); if (k === 'call' || (k === 'pane' && noEmos())) break; k === 'pane' ? A.back() : $('#' + k).close(); }
+    this.sync();
+  },
+};
+addEventListener('popstate', e => TRAIL.pop(e));
+{ const o = new MutationObserver(() => TRAIL.sync()); o.observe($('#app'), { attributes: true, attributeFilter: ['class', 'hidden'] }); ['story', 'view', 'sheet', 'call'].forEach(k => o.observe($('#' + k), { attributes: true, attributeFilter: ['open'] })); }
+// Ordinateur : Échap referme la discussion.
+document.addEventListener('keydown', e => { if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || rec || document.querySelector('dialog[open]') || !$('#app').classList.contains('open')) return; noEmos() || (S.reply ? A.unreply() : A.back()); });
 document.addEventListener('keydown', e => { if (story && e.target.id !== 'sr' && !$('#sheet').open && /^Arrow(Left|Right)$/.test(e.key)) return stepStory(e.key === 'ArrowRight' ? 1 : -1); if (e.target.id === 'txt' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover:hover)').matches) { e.preventDefault(); e.target.form.requestSubmit(); } });
 document.addEventListener('change', e => { if (e.target.id === 'findme') return void guard(e.target, async () => { const on = e.target.checked, up = await run(sb.from('settings').update({ findable: on }).eq('user_id', S.me.id).select('user_id')); if (!up.length) await run(sb.from('settings').insert({ user_id: S.me.id, findable: on })); S.set.findable = e.target.checked; toast(e.target.checked ? 'Vos contacts peuvent vous retrouver' : 'Vous n’apparaissez plus chez vos contacts'); }); if (e.target.id === 'ptext') { const on = e.target.checked, set = v => mem.set('notif-texte', v ? 'oui' : 'non'); set(on); guard(e.target, () => subscribePush().then(() => toast(on ? 'Texte affiché' : 'Nom seul affiché'), x => { set(!on); e.target.checked = !on; throw x; })); } if (e.target.closest('#pk')) { const p = [...contacts(), ...picked.values()].find(x => x.id === e.target.value); e.target.checked ? picked.set(p.id, p) : picked.delete(p.id); } });
 let cqT; document.addEventListener('input', e => { if (e.target.id === 'cq') { S.cq = e.target.value; crows(); clearTimeout(cqT); cqT = setTimeout(loadChans, 300); } if (e.target.id === 'q') { S.q = e.target.value; rows(); } if (e.target.id === 'txt') { grow(); if (e.target.value.trim()) typed(); } if (e.target.id === 'otp') e.target.value = e.target.value.replace(/\D/g, ''); });
