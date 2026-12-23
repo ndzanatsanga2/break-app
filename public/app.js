@@ -211,7 +211,7 @@ function rows() {
   }).join('') || '<div class="empty"><p class="mut">Aucune discussion ne correspond.</p></div>';
 }
 /* Fond des discussions : un choix pour toutes, et un choix possible pour chacune. Gardé sur cet appareil. */
-const FONDS = [['motif', 'Filigrane'], ['uni', 'Uni'], ['menthe', 'Menthe'], ['peche', 'Pêche'], ['ciel', 'Ciel'], ['lavande', 'Lavande'], ['sable', 'Sable'], ['rose', 'Rose'], ['plage', 'Plage'], ['desert', 'Désert'], ['palmes', 'Palmes']];
+const FONDS = [['motif', 'Filigrane'], ['uni', 'Uni'], ['menthe', 'Menthe'], ['peche', 'Pêche'], ['ciel', 'Ciel'], ['lavande', 'Lavande'], ['sable', 'Sable'], ['rose', 'Rose'], ['plage', 'Plage'], ['desert', 'Désert'], ['palmes', 'Palmes'], ['montagne', 'Montagne'], ['aube', 'Aube'], ['ville', 'Ville']];
 const fonds = () => { try { return JSON.parse(mem.get('fonds')) || {}; } catch { return {}; } }, fondUrls = new Map();
 const fondOf = id => { const f = fonds(); return id && f[id] ? [f[id], id] : [f.all || 'motif', 'all']; };
 async function fondUrl(k) { if (!fondUrls.has(k)) { const f = await DB.get('files', 'fond-' + k); if (!f) return null; if (!fondUrls.has(k)) fondUrls.set(k, URL.createObjectURL(f.blob)); } return fondUrls.get(k); }
