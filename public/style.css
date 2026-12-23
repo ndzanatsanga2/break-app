@@ -167,3 +167,4 @@ input[type=checkbox]{width:24px;height:24px;accent-color:var(--acc);flex:none;pa
 @media(min-width:761px){#list .empty img{display:none}}
 @media(prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}
 @media(max-width:360px){#call .ctl{gap:7px;padding-inline:8px}#call .ctl button{width:46px;height:46px}#call .ctl .end{width:64px}}
+.kf{display:grid;gap:14px}.kf .track{height:8px;border-radius:4px}

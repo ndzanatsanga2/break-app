@@ -343,6 +343,19 @@ const pictured = m => !m.deleted_at && (isPhoto(m) || isVideo(m)), shown = m => 
 const brief = m => m.body || (!m.file_type ? deleted : m.file_wave ? 'Message vocal' : isVideo(m) ? 'Vidéo' : /^image\//.test(m.file_type) ? 'Photo' : m.file_name || 'Fichier');
 // Adresses temporaires : le stockage est privé.
 const urls = new Map(), ups = new Map();
+// iPhone : une application web n'écrit pas directement dans Photos ou Fichiers. On prépare le fichier, puis le menu d'Apple l'enregistre.
+let kept = null;
+async function keepFile(m) {
+  const pic = /^image\//.test(m.file_type), vid = isVideo(m), stop = new AbortController(); kept = null;
+  sheet('Enregistrer', `<div class="kf" data-id="${m.id}"><p class="cut"><b>${esc(m.file_name)}</b> <span class="mut">${size(m.file_size)}</span></p><div class="track" id="kfb"><i style="width:0"></i></div><button class="b" data-a="keepfile" disabled>Préparation…</button><p class="s mut">${pic || vid ? `Choisissez ensuite « Enregistrer ${pic ? 'l’image' : 'la vidéo'} » pour la retrouver dans Photos.` : 'Choisissez ensuite « Enregistrer dans Fichiers ».'}</p></div>`);
+  const here = () => !!$(`#sheet .kf[data-id="${m.id}"]`) && $('#sheet').open; $('#sheet').addEventListener('close', () => stop.abort(), { once: true });
+  try {
+    const u = m.file_r2 ? (await r2('get', { paths: [m.file_path] })).urls[m.file_path] : (await run(box.createSignedUrl(m.file_path, 300))).signedUrl, r = await fetch(u, { signal: stop.signal }); if (!r.ok) throw { message: 'fetch' };
+    const parts = [], rd = r.body.getReader(); let n = 0; for (let x; !(x = await rd.read()).done;) { parts.push(x.value); n += x.value.length; if (here()) $('#kfb i').style.width = Math.min(100, n / m.file_size * 100) + '%'; }
+    if (!here()) return; kept = new File(parts, m.file_name, { type: m.file_type || 'application/octet-stream' }); if (!navigator.canShare({ files: [kept] })) kept = new File(parts, m.file_name, { type: 'application/octet-stream' });
+    const b = $('#sheet .kf .b'); b.disabled = false; b.textContent = 'Enregistrer sur l’iPhone';
+  } catch (e) { if (e?.name !== 'AbortError' && here()) { $('#sheet').close(); toast(explain(e)); } }
+}
 async function sign(items) {
   const now = Date.now(), need = items.filter(([p]) => !(urls.get(p)?.exp > now)); if (!need.length) return;
   need.forEach(([p]) => urls.set(p, { exp: now + 15e3 }));
@@ -524,6 +537,7 @@ addEventListener('beforeunload', e => { if ([...ups.values()].some(m => m.pendin
 addEventListener('paste', e => { const f = [...e.clipboardData?.files || []]; if (f.length && here() && !document.querySelector('dialog[open]')) { e.preventDefault(); choose(f, false); } });
 addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
 addEventListener('drop', e => { const f = [...e.dataTransfer?.files || []]; if (f.length) { e.preventDefault(); if (here() && !document.querySelector('dialog[open]')) choose(f, false); } });
+$('#sheet').addEventListener('close', () => { kept = null; });
 $('#view').addEventListener('close', e => { e.target.innerHTML = ''; });
 
 /* ---------- Statuts ---------- */
@@ -1070,7 +1084,7 @@ const sheets = {
       ${g && adm ? `<button class="opt" data-a="editgroup">${I('settings')}<b>Modifier le nom et la photo</b></button>` : ''}<button class="opt" data-a="fond" data-v="${c.id}">${I('image')}<b>Fond et couleur des bulles</b></button><button class="opt" data-a="mute">${I(c.muted ? 'bell' : 'bell-off')}<b>${c.muted ? 'Réactiver les notifications' : 'Mettre en sourdine'}</b></button>${g ? `<button class="opt miss" data-a="leave">${I('log-out')}<b>Quitter le groupe</b></button>` : other(c.id) ? `${S.blocks.some(x => x.id === other(c.id).id) ? `<button class="opt" data-a="unblock" data-v="${other(c.id).id}">${I('ban')}<b>Débloquer</b></button>` : `<button class="opt miss" data-a="block" data-v="${other(c.id).id}">${I('ban')}<b>Bloquer</b></button>`}<button class="opt miss" data-a="signaler" data-v="user|${other(c.id).id}">${I('flag')}<b>Signaler</b></button>` : ''}`);
   },
   act: id => { const m = S.msgs.get(S.chat)?.find(x => x.id === id); if (!m) return; const mine = m.reactions?.find(r => r.user_id === S.me.id)?.emoji;
-    sheet('Message', `<div class="emo">${['👍', '❤️', '😂', '😮', '😢', '🙏'].concat(mine && !['👍', '❤️', '😂', '😮', '😢', '🙏'].includes(mine) ? [mine] : []).slice(-6).map(e => `<button data-a="react" data-v="${id}|${e}" aria-pressed="${e === mine}">${e}</button>`).join('')}<button data-a="morereact" data-v="${id}" aria-label="Plus d’émojis">${I('plus')}</button></div><div><button class="opt" data-a="reply" data-v="${id}">${I('reply')}<b>Répondre</b></button>${m.file_path ? `<button class="opt" data-a="download" data-v="${id}">${I('download')}<b>Télécharger</b></button>` : ''}${m.body ? `<button class="opt" data-a="copymsg" data-v="${id}">${I('type')}<b>Copier le texte</b></button>` : ''}${m.sender_id === S.me.id ? `<button class="opt miss" data-a="del" data-v="${id}">${I('x')}<b>Supprimer pour tout le monde</b></button>` : `<button class="opt miss" data-a="signaler" data-v="message|${id}">${I('flag')}<b>Signaler</b></button>`}</div>`); },
+    sheet('Message', `<div class="emo">${['👍', '❤️', '😂', '😮', '😢', '🙏'].concat(mine && !['👍', '❤️', '😂', '😮', '😢', '🙏'].includes(mine) ? [mine] : []).slice(-6).map(e => `<button data-a="react" data-v="${id}|${e}" aria-pressed="${e === mine}">${e}</button>`).join('')}<button data-a="morereact" data-v="${id}" aria-label="Plus d’émojis">${I('plus')}</button></div><div><button class="opt" data-a="reply" data-v="${id}">${I('reply')}<b>Répondre</b></button>${m.file_path ? `<button class="opt" data-a="download" data-v="${id}">${I('download')}<b>${apple ? 'Enregistrer' : 'Télécharger'}</b></button>` : ''}${m.body ? `<button class="opt" data-a="copymsg" data-v="${id}">${I('type')}<b>Copier le texte</b></button>` : ''}${m.sender_id === S.me.id ? `<button class="opt miss" data-a="del" data-v="${id}">${I('x')}<b>Supprimer pour tout le monde</b></button>` : `<button class="opt miss" data-a="signaler" data-v="message|${id}">${I('flag')}<b>Signaler</b></button>`}</div>`); },
   edit: () => { draft = null; sheet('Modifier mon profil', profileForm('Enregistrer')); },
   notifs: () => sheet('Notifications', `<label class="opt" style="display:flex"><span class="grow">Afficher le texte des messages<span class="s mut" style="display:block;font-weight:400">Sinon, seul le nom de la personne apparaît.</span></span><input type="checkbox" id="ptext" ${mem.get('notif-texte') === 'oui' ? 'checked' : ''}></label>${apple ? '<p class="s mut">L’iPhone ajoute toujours « from Break » sous le nom. Break ne peut pas le retirer.</p>' : ''}<button class="b alt" data-a="pushoff">Désactiver sur cet appareil</button>`),
   fond(k) { const f = fonds(), one = k !== 'all', now = f[k] || (one ? '' : 'motif'), [gv, gk] = fondOf(); const tile = (v, n, fd = v, src = k) => `<button data-a="setfond" data-v="${k}|${v}" aria-pressed="${v === now}"><span class="fp" data-fd="${fd}" data-k="${src}"><i></i><i></i></span>${n}</button>`;
@@ -1170,12 +1184,16 @@ const A = {
   async view(id) {
     const m = msgOf(id), v = /^video\//.test(m.file_type); $('#view').dataset.id = id;
     await sign([[m.file_path, m.file_r2]]); const u = urls.get(m.file_path)?.url; if (!u) return toast('Fichier indisponible, vérifiez votre réseau');
-    $('#view').innerHTML = `<div class="vb"><span class="grow cut">${esc(S.tab === 'channels' ? chanOf(S.chan)?.name : m.sender_id === S.me.id ? 'Vous' : people(S.chat).find(p => p.id === m.sender_id)?.name || 'Ancien membre')}</span>${ib('download', 'download', 'Télécharger', id)}${ib('x', 'unview', 'Fermer')}</div>${v ? `<video src="${esc(u)}" controls autoplay playsinline></video>` : `<img src="${esc(u)}" alt="${esc(m.body || 'Photo')}">`}`;
+    $('#view').innerHTML = `<div class="vb"><span class="grow cut">${esc(S.tab === 'channels' ? chanOf(S.chan)?.name : m.sender_id === S.me.id ? 'Vous' : people(S.chat).find(p => p.id === m.sender_id)?.name || 'Ancien membre')}</span>${ib('download', 'download', 'Enregistrer', id)}${ib('x', 'unview', 'Fermer')}</div>${v ? `<video src="${esc(u)}" controls autoplay playsinline></video>` : `<img src="${esc(u)}" alt="${esc(m.body || 'Photo')}">`}`;
     const x = $('#view video, #view img'); x.onerror = () => toast(v ? 'Cette vidéo ne se lit pas ici, téléchargez-la' : 'Photo indisponible');
     if (!$('#view').open) $('#view').showModal();
   },
   unview: () => $('#view').close(),
-  async download(id) { const m = msgOf(id), a = document.createElement('a'); $('#sheet').close(); a.href = m.file_r2 ? (await r2('get', { paths: [m.file_path], name: m.file_name })).urls[m.file_path] : (await run(box.createSignedUrl(m.file_path, 300, { download: m.file_name }))).signedUrl; a.rel = 'noopener'; a.click(); },
+  async download(id) {
+    const m = msgOf(id); if (apple && navigator.canShare && m.file_size <= 300 * 1024 * 1024) return keepFile(m); const a = document.createElement('a'); $('#sheet').close();
+    a.href = m.file_r2 ? (await r2('get', { paths: [m.file_path], name: m.file_name })).urls[m.file_path] : (await run(box.createSignedUrl(m.file_path, 300, { download: m.file_name }))).signedUrl; a.rel = 'noopener'; a.click(); toast(apple ? 'Ouverture du fichier…' : 'Enregistrement dans Téléchargements');
+  },
+  async keepfile() { try { await navigator.share({ files: [kept] }); $('#sheet').close(); } catch (e) { if (e?.name !== 'AbortError') toast('Enregistrement impossible, réessayez'); } },
  copy: () => copy(`${location.origin}/?u=${S.me.handle}`, 'Lien d’invitation copié'),
   async doinstall() { const i = installer; installer = null; $('#sheet').close(); if (i) await i.prompt(); },
   async logout() { if (queued().length && !confirm('Des messages attendent encore le réseau. Si vous vous déconnectez, ils seront perdus. Continuer ?')) return; [...ups.keys()].forEach(id => A.cancel(id)); await Promise.race([Promise.all([DB.clear('jobs'), DB.clear('files')]).catch(() => {}), nap(2000)]); await Promise.race([forgetPush(), nap(3000)]); await sb.auth.signOut({ scope: 'local' }); },
