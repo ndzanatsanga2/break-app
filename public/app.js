@@ -926,9 +926,31 @@ function onCallBar() {
 let ac = null, ringer = null;
 function ring(on, soft) {
   clearInterval(ringer); ringer = null; try { navigator.vibrate?.(0); } catch {} if (!on) return;
-  const beep = () => { try { ac ||= new AudioContext(); ac.resume(); (soft ? [[440, 0, 1]] : [[660, 0, .22], [880, .26, .22], [660, .52, .22]]).forEach(([f, at, len]) => { const g = ac.createGain(), w = ac.createOscillator(), t = ac.currentTime + at; w.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(soft ? .05 : .2, t + .03); g.gain.setValueAtTime(soft ? .05 : .2, t + len - .05); g.gain.linearRampToValueAtTime(0, t + len); w.connect(g).connect(ac.destination); w.start(t); w.stop(t + len); }); if (!soft) navigator.vibrate?.([300, 150, 300]); } catch {} };
+  const beep = () => { try { ac ||= new AudioContext(); ac.resume(); (soft ? [[440, 0, 1]] : [[660, 0, .22], [880, .26, .22], [660, .52, .22]]).forEach(([f, at, len]) => { const g = ac.createGain(), w = ac.createOscillator(), t = ac.currentTime + at; w.frequency.value = f; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(soft ? (call?.spk ? .3 : .12) : .2, t + .03); g.gain.setValueAtTime(soft ? (call?.spk ? .3 : .12) : .2, t + len - .05); g.gain.linearRampToValueAtTime(0, t + len); w.connect(g).connect(ac.destination); w.start(t); w.stop(t + len); }); if (!soft) navigator.vibrate?.([300, 150, 300]); } catch {} };
   beep(); ringer = setInterval(beep, soft ? 3500 : 2200);
 }
+/* Haut-parleur. Android : la sortie suit le « micro » choisi (haut-parleur, écouteur ou casque). iPhone : le web ne peut pas choisir la sortie, on amplifie la voix reçue. */
+const SPK = {
+  async find() {
+    const l = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput'), by = r => l.find(d => r.test(d.label))?.deviceId;
+    const ear = by(/earpiece|écouteur interne/i), loud = by(/speaker ?phone|haut-parleur/i), head = l.find(d => /bluetooth|wired|usb|casque/i.test(d.label))?.deviceId; return loud && (ear || head) ? { loud, ear, head } : null;
+  },
+  async set(on, quiet) {
+    const me = call; if (!me?.room) return; const r = await this.find().catch(() => null); if (call !== me) return;
+    if (r) { try { await me.room.switchActiveDevice('audioinput', on ? r.loud : r.head || r.ear, true); } catch { if (!quiet) toast('Impossible de changer la sortie du son'); return; } me.head = r.head; }
+    else if (on) { ac ||= new AudioContext(); try { await Promise.race([ac.resume(), nap(1500)]); } catch {} ac.onstatechange = () => this.apply(); }
+    if (call !== me) return; me.spk = on; me.boost = on && !r; this.apply(); controls(); if (!quiet) toast(on ? (r ? 'Haut-parleur activé' : 'Son amplifié') : r ? 'Haut-parleur désactivé' : 'Son normal');
+  },
+  // Si l'amplification s'arrête (appel reçu, veille), le son normal reprend : jamais de silence.
+  apply() {
+    const on = !!call?.boost && ac?.state === 'running';
+    document.querySelectorAll('audio[data-call]').forEach(el => {
+      if (on && !el.amp && el.srcObject) try { const s = ac.createMediaStreamSource(el.srcObject), g = ac.createGain(), c = ac.createDynamicsCompressor(); g.gain.value = 3; c.threshold.value = -6; c.ratio.value = 12; c.knee.value = 4; s.connect(g).connect(c).connect(ac.destination); el.amp = () => { s.disconnect(); c.disconnect(); el.amp = null; }; } catch {}
+      if (!on) el.amp?.(); el.muted = !!el.amp;
+    });
+  },
+};
+navigator.mediaDevices?.addEventListener?.('devicechange', async () => { const me = call; if (!me?.room || me.spk === undefined || me.boost) return; const r = await SPK.find().catch(() => null); if (r && call === me && r.head !== me.head) SPK.set(r.head ? false : me.video, true); });
 let lkJob = null;
 const livekit = () => window.LivekitClient ? Promise.resolve(LivekitClient) : (lkJob ||= new Promise((ok, no) => { const e = document.createElement('script'); e.src = '/vendor/livekit-2.26.3.js'; e.onload = () => ok(LivekitClient); e.onerror = () => { lkJob = null; e.remove(); no({ message: 'fetch' }); }; document.head.append(e); }));
 async function access(body) {
@@ -959,8 +981,8 @@ async function enterCall(body) {
     const room = me.room = new LK.Room({ adaptiveStream: true, dynacast: true }), E = LK.RoomEvent;
     const live = () => { if (dead()) return; if (room.remoteParticipants.size && me.state === 'out') { me.state = 'live'; $('#call').classList.remove('rg'); ring(false); clearTimeout(me.timer); } if (room.remoteParticipants.size && !me.t0) me.t0 = Date.now(); tiles(); };
     [E.ParticipantConnected, E.TrackUnsubscribed, E.TrackMuted, E.TrackUnmuted, E.LocalTrackPublished, E.LocalTrackUnpublished, E.ActiveSpeakersChanged].forEach(x => room.on(x, live));
-    room.on(E.TrackSubscribed, t => { if (t.kind === 'audio') { const el = t.attach(); el.dataset.call = 1; document.body.append(el); } live(); });
-    room.on(E.TrackUnsubscribed, t => { if (t.kind === 'audio') t.detach().forEach(el => el.remove()); });
+    room.on(E.TrackSubscribed, t => { if (t.kind === 'audio') { const el = t.attach(); el.dataset.call = 1; document.body.append(el); SPK.apply(); } live(); });
+    room.on(E.TrackUnsubscribed, t => { if (t.kind === 'audio') t.detach().forEach(el => { el.amp?.(); el.remove(); }); });
     room.on(E.LocalTrackUnpublished, () => { if (!dead()) controls(); });
     room.on(E.ParticipantDisconnected, () => { if (dead()) return; if (conv(me.conv)?.kind !== 'group' && !room.remoteParticipants.size) { hangUp(); toast('Appel terminé'); } else live(); });
     room.on(E.Reconnecting, () => { if (!dead()) { me.weak = true; tiles(); } }); room.on(E.Reconnected, () => { if (!dead()) { me.weak = false; tiles(); } });
@@ -971,12 +993,14 @@ async function enterCall(body) {
     if (me.state === 'out' && !room.remoteParticipants.size) { ring(true, true); me.timer = setTimeout(() => { if (!dead() && me.state === 'out') { hangUp(); toast('Pas de réponse'); } }, RING * 1000); }
     me.ping = setInterval(async () => { try { if (await run(sb.rpc('ping_call', { p_call: me.id })) === false && !dead()) { endCall(); toast('Appel terminé'); } } catch {} }, 20e3);
     controls(); live(); awake();
+    // Comme au téléphone : haut-parleur en vidéo, écouteur en audio, casque s'il y en a un.
+    if (matchMedia('(hover:none)').matches && me.spk === undefined) { const r = await SPK.find().catch(() => null); if (r && !dead()) await SPK.set(me.video && !r.head, true); }
   } catch (e) { const mine = !dead(); await close(); if (mine) toast(explain(e)); }
 }
 function hangUp() { const id = call?.id; endCall(); if (id) return run(sb.rpc('leave_call', { p_call: id })).then(loadCalls); }
 function endCall() {
   const c = call; call = null; ring(false); if (!c) return; if (c.id && c.state !== 'in') unnote('a:' + c.id); clearTimeout(c.timer); clearInterval(c.ping); clearInterval(c.tick);
-  c.room?.disconnect(); document.querySelectorAll('audio[data-call]').forEach(e => e.remove()); $('#call').close(); $('#call').innerHTML = ''; awake(); onCallBar();
+  c.room?.disconnect(); document.querySelectorAll('audio[data-call]').forEach(e => { e.amp?.(); e.remove(); }); $('#call').close(); $('#call').innerHTML = ''; awake(); onCallBar();
 }
 function drawCall() {
   const c = conv(call.conv), inc = call.state === 'in', g = c?.kind === 'group';
@@ -990,7 +1014,7 @@ function controls() {
   const p = call?.room?.localParticipant; if (!p || !$('#cctl')) return; const touch = matchMedia('(hover:none)').matches;
   const b = (i, a, l, on) => `<button data-a="${a}" aria-label="${l}" title="${l}" aria-pressed="${!!on}">${I(i)}</button>`;
   $('#cctl').innerHTML = b(p.isMicrophoneEnabled ? 'mic' : 'mic-off', 'cmic', p.isMicrophoneEnabled ? 'Couper le micro' : 'Activer le micro', !p.isMicrophoneEnabled) + b(p.isCameraEnabled ? 'video' : 'video-off', 'ccam', p.isCameraEnabled ? 'Couper la caméra' : 'Activer la caméra', !p.isCameraEnabled)
-    + (touch && p.isCameraEnabled ? b('camera', 'cflip', 'Changer de caméra') : '') + (!touch && navigator.mediaDevices?.getDisplayMedia ? b('screen-share', 'cshare', p.isScreenShareEnabled ? 'Arrêter le partage' : 'Partager l’écran', p.isScreenShareEnabled) : '') + `<button class="end" data-a="hang" aria-label="Raccrocher">${I('phone-off')}</button>`;
+    + (touch ? b('volume-2', 'cspk', call.spk ? 'Couper le haut-parleur' : 'Activer le haut-parleur', call.spk) : '') + (touch && p.isCameraEnabled ? b('camera', 'cflip', 'Changer de caméra') : '') + (!touch && navigator.mediaDevices?.getDisplayMedia ? b('screen-share', 'cshare', p.isScreenShareEnabled ? 'Arrêter le partage' : 'Partager l’écran', p.isScreenShareEnabled) : '') + `<button class="end" data-a="hang" aria-label="Raccrocher">${I('phone-off')}</button>`;
 }
 function callState() {
   const o = $('#cs'); if (!o || !call || call.state === 'in') return; const n = call.room?.remoteParticipants.size || 0;
@@ -1016,7 +1040,7 @@ function tiles() {
 }
 // Le geste « retour » du téléphone ne doit fermer ni un appel, ni le verrou.
 ['#call', '#lock'].forEach(k => { $(k).addEventListener('cancel', e => e.preventDefault()); $(k).addEventListener('close', () => { if ((k === '#call' && call) || (k === '#lock' && LOCK.on)) setTimeout(() => { if (!$(k).open) $(k).showModal(); }, 0); }); });
-$('#call').addEventListener('click', () => call?.room?.startAudio?.().catch(() => {}));
+$('#call').addEventListener('click', () => call?.room?.startAudio?.().catch(() => {}).then(() => SPK.apply()));
 addEventListener('pagehide', () => { if (call?.room && call.id) fetch(CONFIG.url + '/rest/v1/rpc/leave_call', { method: 'POST', keepalive: true, headers: { apikey: CONFIG.key, Authorization: 'Bearer ' + bearer, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_call: call.id }) }); });
 
 /* ---------- Fenêtres ---------- */
@@ -1093,7 +1117,7 @@ const A = {
   refuse() { const id = call.id; endCall(); return run(sb.rpc('leave_call', { p_call: id })); }, hang: () => hangUp(),
   async cmic() { const p = call.room.localParticipant; await p.setMicrophoneEnabled(!p.isMicrophoneEnabled); controls(); tiles(); },
   async ccam() { const p = call.room.localParticipant; try { await p.setCameraEnabled(!p.isCameraEnabled, CAM); } catch { toast('Caméra indisponible, vérifiez l’autorisation'); } controls(); tiles(); },
-  async cflip() { const t = call.room.localParticipant.getTrackPublication('camera')?.track; if (!t) return; call.back = !call.back; try { await t.restartTrack({ ...CAM, facingMode: call.back ? 'environment' : 'user' }); } catch { call.back = !call.back; toast('Pas d’autre caméra'); } tiles(); },
+  cspk: () => SPK.set(!call.spk), async cflip() { const t = call.room.localParticipant.getTrackPublication('camera')?.track; if (!t) return; call.back = !call.back; try { await t.restartTrack({ ...CAM, facingMode: call.back ? 'environment' : 'user' }); } catch { call.back = !call.back; toast('Pas d’autre caméra'); } tiles(); },
   async cshare() { const p = call.room.localParticipant; try { await p.setScreenShareEnabled(!p.isScreenShareEnabled); } catch (e) { if (e?.name !== 'NotAllowedError') throw e; } controls(); tiles(); },
   notif: () => pushed() ? sheets.notifs() : pushOn(), async pushoff() { await forgetPush(); mem.set('notif', 'non'); $('#sheet').close(); if (S.tab === 'settings') list(); toast('Notifications désactivées'); },
   photo(k) { keepDraft(); aim = aims[k](); input.accept = 'image/*'; input.multiple = false; input.value = ''; input.onchange = () => input.files[0] && cropPhoto(input.files[0]); input.click(); },
