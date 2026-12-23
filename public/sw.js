@@ -1,8 +1,8 @@
 // L'application s'ouvre depuis le téléphone, sans attendre le réseau ; la nouvelle version s'installe en arrière-plan.
 // VERSION est l'empreinte des fichiers : lancer tools/version.sh avant chaque mise en ligne.
-const VERSION = 'a2b0a91c09f8';
+const VERSION = '37e38f455da5';
 const CACHE = 'break-app-' + VERSION, EXTRA = 'break-extra';
-const FILES = {"/": "8b3fece1c0c3c0d3", "/boot.js": "6d708c3ce78d9b3f", "/themes.css": "59b32d0416228716", "/themes.js": "43a56693cb9382b1", "/style.css": "8bb0da7c0440899f", "/icons.js": "60336dbd74fd422b", "/config.js": "82686d02f76a414f", "/app.js": "79ac1f70e37e6e5e", "/emoji.json": "2e61cab76784a840", "/vendor/supabase-2.121.0.js": "4ec3b7e87b1e41c3", "/manifest.webmanifest": "c2d2a40553623f6f", "/icons/icon.svg": "65f2f261258ade76", "/icons/bulle.svg": "03b0b6ad7adbdb8e", "/icons/filigrane.svg": "dc282b9959401642", "/icons/icon-192.png": "83b3cb5910593220", "/icons/badge-96.png": "33cb36900e4ce2ce", "/fonts/figtree-latin-wght-normal.woff2": "4ba7d3d096695818", "/fonts/unbounded-latin-wght-normal.woff2": "22f9b928aa3928a8", "/img/accueil-m.webp": "ec74e41b1a5f4eff", "/img/amis.webp": "9bf6853b09b4c0cd", "/img/appel.webp": "2e9ae6b09825906b", "/img/canal.webp": "cc260ecddb90c998", "/img/statut.webp": "e52fb1cd4b203acf", "/img/contacts.webp": "3566033455a76ce0", "/img/profil.webp": "51a2cf5c29489b29"}; // empreinte de chaque fichier nécessaire à l'ouverture
+const FILES = {"/": "8b3fece1c0c3c0d3", "/boot.js": "6d708c3ce78d9b3f", "/themes.css": "59b32d0416228716", "/themes.js": "43a56693cb9382b1", "/style.css": "8b5a8cf952d31273", "/icons.js": "3080de3003594831", "/config.js": "82686d02f76a414f", "/app.js": "1107bb3f9ab726f9", "/emoji.json": "2e61cab76784a840", "/vendor/supabase-2.121.0.js": "4ec3b7e87b1e41c3", "/manifest.webmanifest": "c2d2a40553623f6f", "/icons/icon.svg": "65f2f261258ade76", "/icons/bulle.svg": "03b0b6ad7adbdb8e", "/icons/filigrane.svg": "dc282b9959401642", "/icons/icon-192.png": "83b3cb5910593220", "/icons/badge-96.png": "33cb36900e4ce2ce", "/fonts/figtree-latin-wght-normal.woff2": "4ba7d3d096695818", "/fonts/unbounded-latin-wght-normal.woff2": "22f9b928aa3928a8", "/img/accueil-m.webp": "ec74e41b1a5f4eff", "/img/amis.webp": "9bf6853b09b4c0cd", "/img/appel.webp": "2e9ae6b09825906b", "/img/canal.webp": "cc260ecddb90c998", "/img/statut.webp": "e52fb1cd4b203acf", "/img/contacts.webp": "3566033455a76ce0", "/img/profil.webp": "51a2cf5c29489b29"}; // empreinte de chaque fichier nécessaire à l'ouverture
 const SHELL = Object.keys(FILES);
 self.addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(CACHE); // tout ou rien : jamais un mélange de deux versions
@@ -79,3 +79,15 @@ self.addEventListener('backgroundfetchsuccess', e => e.waitUntil((async () => {
 })()));
 for (const x of ['backgroundfetchfail', 'backgroundfetchabort']) self.addEventListener(x, e => e.waitUntil((async () => { const id = e.registration.id.replace('envoi-', ''); await giveUp(id, await gather(e.registration, id)); })()));
 self.addEventListener('backgroundfetchclick', e => e.waitUntil((async () => { const j = await tx('jobs', 'readonly', o => o.get(e.registration.id.replace('envoi-', ''))).catch(() => null), c = (await self.clients.matchAll({ type: 'window' }))[0]; const url = j && j.to.k === 'chat' ? '/?m=' + j.to.id : '/'; if (c) { await c.focus(); c.postMessage({ open: url }); } else await self.clients.openWindow(url); })()));
+
+// Le réseau revient alors que Break est fermé (Android et ordinateur) : on envoie les messages en attente.
+self.addEventListener('sync', e => { if (e.tag === 'messages') e.waitUntil((async () => {
+  const tabs = await self.clients.matchAll({ type: 'window' }); if (tabs.some(c => c.visibilityState === 'visible')) return tabs.forEach(c => c.postMessage({ boite: true }));
+  const l = (await tx('files', 'readonly', o => o.getAll(IDBKeyRange.bound('msg-', 'msg.')))).sort((a, b) => new Date(a.at) - new Date(b.at)); let left = 0;
+  for (const x of l) {
+    let r; if (x.token) r = await fetch('https://ocqsblbvbaaxxorghhtp.supabase.co/rest/v1/messages', { method: 'POST', headers: { apikey: x.key, Authorization: 'Bearer ' + x.token, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify(x.row) });
+    if (r && r.status >= 500) throw Error('serveur'); if (r && (r.ok || r.status === 409)) await tx('files', 'readwrite', o => o.delete(x.id)); else { left = l.length - l.indexOf(x); break; }
+  }
+  tabs.forEach(c => c.postMessage({ boite: true }));
+  if (left && self.Notification && Notification.permission === 'granted') await self.registration.showNotification(left > 1 ? left + ' messages en attente' : 'Un message en attente', { body: 'Ouvrez Break pour l’envoi.', tag: 'envoi', icon: '/icons/icon-192.png', badge: '/icons/badge-96.png', data: { url: '/' } });
+})()); });
