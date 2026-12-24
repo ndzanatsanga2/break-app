@@ -1500,7 +1500,7 @@ if (navigator.serviceWorker) {
   let last = Date.now(); ['pointerdown', 'keydown', 'touchmove', 'wheel'].forEach(k => addEventListener(k, () => { last = Date.now(); }, { passive: true, capture: true }));
   const busy = () => call || rec || flushing || vox.id || [...ups.values()].some(m => m.pending) || $('#txt')?.value || document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) && document.activeElement.value;
   const renew = () => { if (!stale || busy()) return; if (!document.hidden && (Date.now() - last < 4000 || LOCK.cfg())) return; if (S.me) store.set('ecran', JSON.stringify({ tab: S.tab, chat: S.chat, chan: S.chan })); location.reload(); };
-  navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then(r => { const look = () => { if (!document.hidden && navigator.onLine) r.update().catch(() => {}); }; document.addEventListener('visibilitychange', look); setInterval(look, 60e3); }).catch(() => {});
+  navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then(r => { const look = () => { if (!document.hidden && navigator.onLine) r.update().catch(() => {}); }; document.addEventListener('visibilitychange', look); setInterval(look, 30e3); }).catch(() => {});
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { stale = true; renew(); setInterval(renew, 2000); } });
   document.addEventListener('visibilitychange', renew);
 }
