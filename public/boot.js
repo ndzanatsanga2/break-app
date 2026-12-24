@@ -7,7 +7,7 @@
   window.paint = function () {
     var t = get('theme') || 'majorelle', m = get('mode') || 'auto'; if (!/^[a-z]+$/.test(t)) t = 'majorelle';
     root.setAttribute('data-theme', t); root.setAttribute('data-mode', t === 'minuit' || m === 'sombre' || (m === 'auto' && night.matches) ? 'dark' : 'light');
-    var c = document.querySelector('meta[name=theme-color]'), au = getComputedStyle(root).getPropertyValue('--au').trim(); if (c && au) c.setAttribute('content', au);
+    var c = document.querySelector('meta[name=theme-color]'), au = getComputedStyle(root).getPropertyValue('--bg').trim(); if (c && au) c.setAttribute('content', au);
   };
   window.paint(); if (night.addEventListener) night.addEventListener('change', window.paint); document.addEventListener('DOMContentLoaded', window.paint);
   // L'animation dure au moins le temps d'être vue, puis la bulle s'ouvre sur l'application.

@@ -6,7 +6,7 @@ v=$(find . -type f ! -name sw.js -print0 | LC_ALL=C sort -z | xargs -0 sha256sum
 python3 - <<'PY'
 import hashlib, json, re
 shell = '''/ /boot.js /themes.css /themes.js /cle.js /style.css /icons.js /config.js /app.js /emoji.json /vendor/supabase-2.121.0.js /manifest.webmanifest /icons/icon.svg /icons/bulle.svg /icons/filigrane.svg /icons/icon-192.png /icons/badge-96.png
-/fonts/figtree-latin-wght-normal.woff2 /fonts/unbounded-latin-wght-normal.woff2 /img/accueil-m.webp /img/amis.webp /img/appel.webp /img/canal.webp /img/statut.webp /img/contacts.webp /img/profil.webp'''.split()
+/img/accueil-m.webp'''.split()
 h = {u: hashlib.sha256(open('.' + (u if u != '/' else '/index.html'), 'rb').read()).hexdigest()[:16] for u in shell}
 s = open('sw.js').read(); s, n = re.subn(r'^const FILES = \{.*?\};', lambda m: 'const FILES = ' + json.dumps(h) + ';', s, flags=re.M); assert n == 1
 open('sw.js', 'w').write(s)

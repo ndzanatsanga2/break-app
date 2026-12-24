@@ -367,3 +367,20 @@ reset role; insert into public.push_subs (endpoint, user_id, p256dh, auth, show_
 select pg_temp.ok((select enc = 'def' and wrapped = :'w' and by_pub = :'pa' and body = 'Nouveau message' from public.push_targets('message', (select id from public.messages where enc = 'def')) where endpoint like '%/zz'), 'la notification part chiffrée');
 set role authenticated; select set_config('test.uid', :E, false); select public.create_group('Trio', array[:F, :G]::uuid[]) as gr \gset
 select pg_temp.refuse(format('select public.new_epoch(gen_random_uuid(), %L, %L, %L)', :'gr', :de, jsonb_build_array(jsonb_build_object('device', :de, 'wrapped', :'w'), jsonb_build_object('device', :df, 'wrapped', :'w'))), 'groupe pas prêt');
+-- Autour de moi (E et F se sont écrit ; G est inconnu de E)
+reset role; delete from public.blocks; set role authenticated; select set_config('test.uid', :E, false); select public.share_position(48.85661, 2.35222);
+select pg_temp.ok((select count(*) = 0 from public.friends_near(30)), 'personne tant que l’autre ne partage pas');
+select set_config('test.uid', :F, false); select pg_temp.ok((select count(*) = 0 from public.friends_near(30)), 'réciproque : sans partager, on ne voit rien');
+select public.share_position(48.90, 2.35); select pg_temp.ok((select count(*) = 1 and min(km) = 4 from public.friends_near(30)), 'F voit E à 4 km');
+select set_config('test.uid', :G, false); select public.share_position(48.85, 2.35); select pg_temp.ok((select count(*) = 0 from public.friends_near(30)), 'un inconnu à côté reste invisible');
+select pg_temp.refuse('select * from public.positions', 'lire les positions');
+select set_config('test.uid', :F, false); select public.share_position(43.3, 5.4); select set_config('test.uid', :E, false); select pg_temp.ok((select count(*) = 0 from public.friends_near(30)), 'trop loin');
+reset role; select pg_temp.ok((select lat = 48.86 and lon = 2.35 from public.positions where user_id = :E), 'position arrondie'); set role authenticated;
+select set_config('test.uid', :E, false); insert into public.events (id, user_id, title, place, lat, lon, starts_at) values ('77777777-0000-4000-8000-000000000001', :E, 'Pique-nique', 'Parc', 48.86, 2.34, now() + interval '1 day');
+select pg_temp.refuse(format('insert into public.events (user_id, title, place, lat, lon, starts_at) values (%L, ''Faux'', ''x y'', 1, 1, now() + interval ''1 day'')', :F), 'créer au nom d’un autre');
+select pg_temp.refuse(format('insert into public.events (user_id, title, place, lat, lon, starts_at) values (%L, ''Vieux'', ''Parc'', 1, 1, now() - interval ''2 days'')', :E), 'événement passé');
+select set_config('test.uid', :F, false); insert into public.event_going values ('77777777-0000-4000-8000-000000000001', :F);
+select set_config('test.uid', :G, false); select pg_temp.ok((select count(*) = 1 and min(going) = 1 and min(cardinality(friends)) = 0 from public.events_near(48.85, 2.35, 10)), 'événement visible, sans noms d’inconnus');
+select pg_temp.ok((select count(*) = 0 from public.events_near(45.7, 4.8, 30)), 'pas ailleurs'); delete from public.events; select public.report('event', '77777777-0000-4000-8000-000000000001', 'arnaque');
+select set_config('test.uid', :E, false); select pg_temp.ok((select friends = array['Fay'] from public.events_near(48.85, 2.35, 10)), 'E voit que Fay y va'); select public.stop_position();
+reset role; select pg_temp.ok((select count(*) = 1 from public.events) and not exists (select 1 from public.positions where user_id = :E), 'événement protégé, partage arrêté');

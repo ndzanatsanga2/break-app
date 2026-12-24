@@ -9,14 +9,14 @@
 <meta name="theme-color" content="#2B2FC2">
 <link rel="stylesheet" href="/themes.css">
 <style>
-html{background:var(--au,#2B2FC2)}
-#splash{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:var(--au,#2B2FC2);color:#fff;font:600 17px system-ui,sans-serif;text-align:center;padding:24px;overflow:hidden}
+html{background:#2B2FC2}
+#splash{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;background:#2B2FC2;color:#fff;font:600 17px system-ui,sans-serif;text-align:center;padding:24px;overflow:hidden}
 #splash svg{width:132px;height:122px;overflow:visible}#splash p{margin:0}
-#splash .bu{fill:var(--act,#FFD43B);transform-box:fill-box;transform-origin:50% 60%;animation:sbu .55s cubic-bezier(.3,1.5,.5,1) both}
-#splash .ba{fill:var(--au,#2B2FC2);transform-box:fill-box;transform-origin:50% 100%;animation:sba .42s .3s cubic-bezier(.3,1.7,.5,1) both}#splash .ba+.ba{animation-delay:.4s}
-#splash button{font:inherit;color:var(--on,#17184F);background:var(--act,#FFD43B);border:0;border-radius:26px;min-height:52px;padding:0 26px}
-#splash.out{animation:sfo .44s .08s ease-in both;pointer-events:none}#splash.out svg{animation:szo .46s cubic-bezier(.6,0,.9,.4) both}
-@keyframes sbu{from{transform:scale(0) rotate(-14deg)}}@keyframes sba{from{transform:scaleY(0)}}@keyframes szo{to{transform:scale(26)}}@keyframes sfo{60%{opacity:1}to{opacity:0}}
+#splash .bu{fill:#FFD43B;transform-box:fill-box;transform-origin:50% 60%;animation:sbu .55s cubic-bezier(.3,1.5,.5,1) both}
+#splash .ba{fill:#2B2FC2;transform-box:fill-box;transform-origin:50% 100%;animation:sba .42s .3s cubic-bezier(.3,1.7,.5,1) both}#splash .ba+.ba{animation-delay:.4s}
+#splash button{font:inherit;color:#17184F;background:#FFD43B;border:0;border-radius:26px;min-height:52px;padding:0 26px}
+#splash.out{animation:sfo .3s .1s ease-in both;pointer-events:none}#splash.out svg{animation:szo .3s ease-in both}
+@keyframes sbu{from{transform:scale(0) rotate(-14deg)}}@keyframes sba{from{transform:scaleY(0)}}@keyframes szo{to{transform:scale(1.25);opacity:0}}@keyframes sfo{to{opacity:0}}
 @media(prefers-reduced-motion:reduce){#splash *,#splash.out{animation:none!important}}
 </style>
 <script src="/boot.js"></script>
