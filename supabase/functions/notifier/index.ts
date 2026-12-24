@@ -37,7 +37,7 @@ async function send(c: Config, kind: string, id: string, after = ''): Promise<{ 
   await Promise.all((data ?? []).map(async (t: Record<string, string>) => {
     try {
       const d = webpush.generateRequestDetails({ endpoint: t.endpoint, keys: { p256dh: t.p256dh, auth: t.auth } },
-        JSON.stringify({ kind, title: t.title, body: t.body, tag: t.tag, url: t.url, icon: t.icon, ...(kind === 'missed' || kind === 'pause' ? {} : { token: await seal(c.hook, t.user_id, t.conversation_id) }) }),
+        JSON.stringify({ ...(t.ek && t.wrapped ? { pre: t.pre, mid: t.mid, conv: t.conversation_id, from: t.sender_id, ek: t.ek, wrapped: t.wrapped, by: t.by_device, by_pub: t.by_pub, ...((t.enc ?? '').length <= 2200 && t.enc ? { enc: t.enc } : {}) } : {}), kind, title: t.title, body: t.body, tag: t.tag, url: t.url, icon: t.icon, ...(kind === 'missed' || kind === 'pause' ? {} : { token: await seal(c.hook, t.user_id, t.conversation_id) }) }),
         { vapidDetails: { subject: 'https://break-app-vert.vercel.app', publicKey: c.public_key, privateKey: c.private_key }, TTL: kind === 'call' ? 15 : kind === 'pause' ? 21600 : 86400, urgency: 'high' });
       const r = await fetch(d.endpoint, { method: 'POST', headers: d.headers as HeadersInit, body: d.body, redirect: 'error', signal: AbortSignal.timeout(10000) });
       if (r.ok) sent++; else { if (r.status === 404 || r.status === 410) gone.push(t.endpoint); console.error('envoi', r.status, new URL(t.endpoint).host, (await r.text()).slice(0, 200)); }
@@ -59,9 +59,10 @@ Deno.serve(async req => {
     if (['reply', 'read', 'decline'].includes(b.action)) {
       const t = await unseal(c.hook, b.token); if (!t) return json({ message: 'Notification expirée' }, 403);
       if (b.action === 'decline') { if (!UUID.test(b.call ?? '')) return json({ message: 'Appel inconnu' }, 400); const { error } = await db.rpc('decline_push', { p_user: t.user, p_call: b.call }); if (error) throw error; return json({ ok: true }); }
-      const text = b.action === 'reply' ? String(b.text ?? '').trim() : '';
-      if (b.action === 'reply' && (!text || text.length > 8000 || !UUID.test(b.id ?? ''))) return json({ message: 'Réponse refusée' }, 400);
-      const { error } = await db.rpc('answer_push', { p_user: t.user, p_conversation: t.conv, p_message: text ? b.id : null, p_body: text || null });
+      // Discussion chiffrée : l'appareil envoie le texte déjà chiffré (enc) et la clé utilisée (ek).
+      const enc = b.action === 'reply' && /^[A-Za-z0-9_-]{20,45000}$/.test(b.enc ?? '') && UUID.test(b.ek ?? '') ? b.enc : null, text = b.action === 'reply' && !enc ? String(b.text ?? '').trim() : '';
+      if (b.action === 'reply' && ((!text && !enc) || text.length > 8000 || !UUID.test(b.id ?? ''))) return json({ message: 'Réponse refusée' }, 400);
+      const { error } = await db.rpc('answer_push', { p_user: t.user, p_conversation: t.conv, p_message: text || enc ? b.id : null, p_body: text || null, p_enc: enc, p_ek: enc ? b.ek : null });
       if (error) { if (error.code === '22023') return json({ message: error.message }, 400); throw error; } return json({ ok: true });
     }
     if (req.headers.get('x-hook') !== c.hook) return json({ message: 'Refusé' }, 403);

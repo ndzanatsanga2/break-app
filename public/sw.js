@@ -1,8 +1,9 @@
 // L'application s'ouvre depuis le téléphone, sans attendre le réseau ; la nouvelle version s'installe en arrière-plan.
 // VERSION est l'empreinte des fichiers : lancer tools/version.sh avant chaque mise en ligne.
-const VERSION = '2da4b42fb149';
+const VERSION = 'b98c41b1e067';
+importScripts('/cle.js?' + VERSION);
 const CACHE = 'break-app-' + VERSION, EXTRA = 'break-extra';
-const FILES = {"/": "8b3fece1c0c3c0d3", "/boot.js": "6d708c3ce78d9b3f", "/themes.css": "59b32d0416228716", "/themes.js": "43a56693cb9382b1", "/style.css": "f4402dac3c6d2adc", "/icons.js": "692fbfe59d2d917f", "/config.js": "82686d02f76a414f", "/app.js": "31ccc19dca34f024", "/emoji.json": "2e61cab76784a840", "/vendor/supabase-2.121.0.js": "4ec3b7e87b1e41c3", "/manifest.webmanifest": "c2d2a40553623f6f", "/icons/icon.svg": "65f2f261258ade76", "/icons/bulle.svg": "03b0b6ad7adbdb8e", "/icons/filigrane.svg": "dc282b9959401642", "/icons/icon-192.png": "83b3cb5910593220", "/icons/badge-96.png": "33cb36900e4ce2ce", "/fonts/figtree-latin-wght-normal.woff2": "4ba7d3d096695818", "/fonts/unbounded-latin-wght-normal.woff2": "22f9b928aa3928a8", "/img/accueil-m.webp": "ec74e41b1a5f4eff", "/img/amis.webp": "9bf6853b09b4c0cd", "/img/appel.webp": "2e9ae6b09825906b", "/img/canal.webp": "cc260ecddb90c998", "/img/statut.webp": "e52fb1cd4b203acf", "/img/contacts.webp": "3566033455a76ce0", "/img/profil.webp": "51a2cf5c29489b29"}; // empreinte de chaque fichier nécessaire à l'ouverture
+const FILES = {"/": "9acc10c07c9d9899", "/boot.js": "6d708c3ce78d9b3f", "/themes.css": "59b32d0416228716", "/themes.js": "43a56693cb9382b1", "/cle.js": "1720303f612be8d1", "/style.css": "a4babd657091b840", "/icons.js": "692fbfe59d2d917f", "/config.js": "82686d02f76a414f", "/app.js": "d24414a2d47d37f3", "/emoji.json": "2e61cab76784a840", "/vendor/supabase-2.121.0.js": "4ec3b7e87b1e41c3", "/manifest.webmanifest": "c2d2a40553623f6f", "/icons/icon.svg": "65f2f261258ade76", "/icons/bulle.svg": "03b0b6ad7adbdb8e", "/icons/filigrane.svg": "dc282b9959401642", "/icons/icon-192.png": "83b3cb5910593220", "/icons/badge-96.png": "33cb36900e4ce2ce", "/fonts/figtree-latin-wght-normal.woff2": "4ba7d3d096695818", "/fonts/unbounded-latin-wght-normal.woff2": "22f9b928aa3928a8", "/img/accueil-m.webp": "ec74e41b1a5f4eff", "/img/amis.webp": "9bf6853b09b4c0cd", "/img/appel.webp": "2e9ae6b09825906b", "/img/canal.webp": "cc260ecddb90c998", "/img/statut.webp": "e52fb1cd4b203acf", "/img/contacts.webp": "3566033455a76ce0", "/img/profil.webp": "51a2cf5c29489b29"}; // empreinte de chaque fichier nécessaire à l'ouverture
 const SHELL = Object.keys(FILES);
 self.addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(CACHE); // tout ou rien : jamais un mélange de deux versions
@@ -36,12 +37,16 @@ self.addEventListener('push', e => e.waitUntil((async () => {
   const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).some(c => c.visibilityState === 'visible');
   // Break déjà à l'écran : rien à ajouter. Safari exige pourtant une notification à chaque envoi : on l'affiche et on la retire.
   const safari = /safari/i.test(navigator.userAgent) && !/chrome|chromium|android/i.test(navigator.userAgent); if (open && !safari) return;
-  await self.registration.showNotification(d.title, { body: d.body || '', tag: d.tag, renotify: !open, silent: open, icon: d.icon || '/icons/icon-192.png', badge: '/icons/badge-96.png', data: { url: d.url, token: d.token, title: d.title, tag: d.tag }, requireInteraction: d.kind === 'call', ...(d.token && d.kind === 'call' && !open ? { actions: [{ action: 'accept', title: 'Répondre' }, { action: 'decline', title: 'Refuser' }] } : d.token && !open ? { actions: [{ action: 'reply', type: 'text', title: 'Répondre', placeholder: 'Votre message' }, { action: 'read', title: 'Marquer comme lu' }] } : {}), ...(open ? {} : { vibrate: d.kind === 'call' ? [400, 200, 400, 200, 400, 200, 400] : [200] }) });
+  if (d.enc) try { const dev = await CLE.device(String(d.token).split('.')[0]), k = await CLE.key(dev, d.ek, d.conv, () => ({ wrapped: d.wrapped, by_device: d.by, by_pub: d.by_pub, conversation_id: d.conv })); d.body = (d.pre || '') + (await CLE.open(k, { id: d.mid, conversation_id: d.conv, sender_id: d.from, enc: d.enc })).slice(0, 180); } catch {}
+  await self.registration.showNotification(d.title, { body: d.body || '', tag: d.tag, renotify: !open, silent: open, icon: d.icon || '/icons/icon-192.png', badge: '/icons/badge-96.png', data: { url: d.url, token: d.token, title: d.title, tag: d.tag, ek: d.ek, conv: d.conv, wrapped: d.wrapped, by: d.by, by_pub: d.by_pub }, requireInteraction: d.kind === 'call', ...(d.token && d.kind === 'call' && !open ? { actions: [{ action: 'accept', title: 'Répondre' }, { action: 'decline', title: 'Refuser' }] } : d.token && !open ? { actions: [{ action: 'reply', type: 'text', title: 'Répondre', placeholder: 'Votre message' }, { action: 'read', title: 'Marquer comme lu' }] } : {}), ...(open ? {} : { vibrate: d.kind === 'call' ? [400, 200, 400, 200, 400, 200, 400] : [200] }) });
   if (open) (await self.registration.getNotifications({ tag: d.tag })).forEach(n => n.close());
 })()));
 // Réponse écrite dans la notification : envoyée sans ouvrir Break. Le jeton ne vaut que pour cette discussion.
 async function answer(n, action, text) {
-  const id = crypto.randomUUID(), body = JSON.stringify({ action, token: n.data.token, id, text, call: (n.data.tag || '').slice(2) });
+  const id = crypto.randomUUID(), x = n.data, m = { action, token: x.token, id, text, call: (x.tag || '').slice(2) };
+  // Discussion chiffrée : le texte est chiffré ici, le serveur ne le voit jamais.
+  if (action === 'reply' && x.ek) try { const me = String(x.token).split('.')[0], k = await CLE.key(await CLE.device(me), x.ek, x.conv, () => ({ wrapped: x.wrapped, by_device: x.by, by_pub: x.by_pub, conversation_id: x.conv })); m.enc = await CLE.seal(k, { id, conversation_id: x.conv, sender_id: me }, text); m.ek = x.ek; delete m.text; } catch { m.text = ''; }
+  const body = JSON.stringify(m);
   for (let k = 0; k < 3; k++) try {
     const r = await fetch('https://ocqsblbvbaaxxorghhtp.supabase.co/functions/v1/notifier', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body });
     if (r.ok) return n.close(); if (r.status < 500) break;
@@ -85,7 +90,7 @@ self.addEventListener('sync', e => { if (e.tag === 'messages') e.waitUntil((asyn
   const tabs = await self.clients.matchAll({ type: 'window' }); if (tabs.some(c => c.visibilityState === 'visible')) return tabs.forEach(c => c.postMessage({ boite: true }));
   const l = (await tx('files', 'readonly', o => o.getAll(IDBKeyRange.bound('msg-', 'msg.')))).sort((a, b) => new Date(a.at) - new Date(b.at)); let left = 0;
   for (const x of l) {
-    let r; if (x.token) r = await fetch('https://ocqsblbvbaaxxorghhtp.supabase.co/rest/v1/messages', { method: 'POST', headers: { apikey: x.key, Authorization: 'Bearer ' + x.token, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify(x.row) });
+    let r; if (x.token && !x.wait) r = await fetch('https://ocqsblbvbaaxxorghhtp.supabase.co/rest/v1/messages', { method: 'POST', headers: { apikey: x.key, Authorization: 'Bearer ' + x.token, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify(x.row) });
     if (r && r.status >= 500) throw Error('serveur'); if (r && (r.ok || r.status === 409)) await tx('files', 'readwrite', o => o.delete(x.id)); else { left = l.length - l.indexOf(x); break; }
   }
   tabs.forEach(c => c.postMessage({ boite: true }));

@@ -324,3 +324,46 @@ select set_config('test.uid', 'd4d4d4d4-1111-4000-8000-000000000004', false); in
 select pg_temp.ok((select count(*) = 1 from public.pause_answers), 'un inconnu ne voit que sa réponse');
 select pg_temp.refuse('select * from public.pause_targets(gen_random_uuid())', 'lister les appareils');
 reset role; select private.tick_pause(); select pg_temp.ok((select announced from public.pauses where day = current_date), 'pause annoncée une fois');
+-- Chiffrement
+reset role; insert into auth.users values ('e5e5e5e5-1111-4000-8000-000000000005', '{"full_name":"Eli"}'), ('f6f6f6f6-1111-4000-8000-000000000006', '{"full_name":"Fay"}'), ('a7a7a7a7-1111-4000-8000-000000000007', '{"full_name":"Gus"}');
+\set E '''e5e5e5e5-1111-4000-8000-000000000005'''
+\set F '''f6f6f6f6-1111-4000-8000-000000000006'''
+\set G '''a7a7a7a7-1111-4000-8000-000000000007'''
+select repeat('A', 87) as pa, repeat('B', 87) as pb, repeat('C', 87) as pc, repeat('w', 100) as w \gset
+\set de '''e0000000-0000-4000-8000-000000000001'''
+\set df '''f0000000-0000-4000-8000-000000000001'''
+\set df2 '''f0000000-0000-4000-8000-000000000002'''
+\set k1 '''10000000-0000-4000-8000-000000000001'''
+\set k2 '''10000000-0000-4000-8000-000000000002'''
+set role authenticated; select set_config('test.uid', :E, false); select public.start_direct(:F) as cf \gset
+select public.register_device(:de, :'pa', 'iPhone'); insert into public.messages (conversation_id, sender_id, body) values (:'cf', :E, 'en clair');
+select pg_temp.ok((public.conv_crypto(:'cf') ->> 'ready') = 'false', 'pas prêt tant que l’autre n’a pas de clé');
+select pg_temp.refuse(format('select public.new_epoch(%L, %L, %L, %L)', :k1, :'cf', :de, jsonb_build_array(jsonb_build_object('device', :de, 'wrapped', :'w'))), 'chiffrer trop tôt');
+select set_config('test.uid', :F, false); select public.register_device(:df, :'pb', 'Android');
+select pg_temp.refuse(format('select public.register_device(%L, %L, ''x'')', :de, :'pb'), 'voler l’appareil d’un autre');
+select set_config('test.uid', :E, false);
+select pg_temp.ok((public.conv_crypto(:'cf') ->> 'ready') = 'true' and jsonb_array_length(public.conv_crypto(:'cf') -> 'devices') = 2, 'prêt, deux appareils');
+select pg_temp.refuse(format('select public.new_epoch(%L, %L, %L, %L)', :k1, :'cf', :de, jsonb_build_array(jsonb_build_object('device', :de, 'wrapped', :'w'))), 'oublier un appareil');
+select public.new_epoch(:k1, :'cf', :de, jsonb_build_array(jsonb_build_object('device', :de, 'wrapped', :'w'), jsonb_build_object('device', :df, 'wrapped', :'w')));
+insert into public.messages (id, conversation_id, sender_id, enc, ek) values ('20000000-0000-4000-8000-000000000001', :'cf', :E, 'abc', :k1);
+select pg_temp.refuse(format('insert into public.messages (conversation_id, sender_id, body) values (%L, %L, ''clair'')', :'cf', :E), 'revenir au texte en clair');
+select pg_temp.refuse(format('insert into public.messages (conversation_id, sender_id, body, enc, ek) values (%L, %L, ''clair'', ''abc'', %L)', :'cf', :E, :k1), 'texte clair à côté du chiffré');
+select pg_temp.refuse('select * from public.devices', 'lire les appareils'); select pg_temp.refuse('select * from public.conv_keys', 'lire les clés scellées');
+select pg_temp.ok((select last_enc = 'abc' and last_body is null and ek = :k1 from public.my_conversations() where id = :'cf'), 'la liste donne le texte chiffré');
+select pg_temp.ok((select count(*) = 0 from public.my_key(:k1, :df)), 'la clé scellée d’un autre appareil reste invisible');
+select set_config('test.uid', :F, false); select pg_temp.ok((select by_device = :de and by_pub = :'pa' from public.my_key(:k1, :df)), 'F reçoit sa clé scellée');
+select public.register_device(:df2, :'pc', 'Ordinateur');
+select set_config('test.uid', :E, false); select pg_temp.ok((public.conv_crypto(:'cf') ->> 'ok') = 'false', 'nouvel appareil : il faut une nouvelle clé');
+select pg_temp.refuse(format('insert into public.messages (conversation_id, sender_id, enc, ek) values (%L, %L, ''abc'', %L)', :'cf', :E, :k1), 'envoyer avec l’ancienne clé');
+select public.new_epoch(:k2, :'cf', :de, jsonb_build_array(jsonb_build_object('device', :de, 'wrapped', :'w'), jsonb_build_object('device', :df, 'wrapped', :'w'), jsonb_build_object('device', :df2, 'wrapped', :'w')));
+insert into public.messages (conversation_id, sender_id, enc, ek) values (:'cf', :E, 'def', :k2);
+select set_config('test.uid', :G, false); select pg_temp.refuse(format('select public.conv_crypto(%L)', :'cf'), 'un étranger demande les clés');
+select set_config('test.uid', :F, false); select public.report('message', '20000000-0000-4000-8000-000000000001', 'spam', null, 'le texte'); select public.remove_device(:df2);
+select pg_temp.ok((public.conv_crypto(:'cf') ->> 'ok') = 'true' and (select count(*) = 1 from public.my_devices()), 'retirer un appareil');
+reset role; select pg_temp.ok((select excerpt like '%le texte' from public.reports where target_id = '20000000-0000-4000-8000-000000000001'), 'signalement avec le texte fourni');
+set role service_role; select set_config('test.uid', '', false); select public.answer_push(:F, :'cf', '20000000-0000-4000-8000-000000000009', null, 'xyz', :k2);
+select pg_temp.refuse(format('select public.answer_push(%L, %L, gen_random_uuid(), ''clair'')', :F, :'cf'), 'réponse en clair depuis une notification');
+reset role; insert into public.push_subs (endpoint, user_id, p256dh, auth, show_text, device_id) values ('https://web.push.apple.com/zz', :F, repeat('p', 87), repeat('a', 22), true, :df);
+select pg_temp.ok((select enc = 'def' and wrapped = :'w' and by_pub = :'pa' and body = 'Nouveau message' from public.push_targets('message', (select id from public.messages where enc = 'def')) where endpoint like '%/zz'), 'la notification part chiffrée');
+set role authenticated; select set_config('test.uid', :E, false); select public.create_group('Trio', array[:F, :G]::uuid[]) as gr \gset
+select pg_temp.refuse(format('select public.new_epoch(gen_random_uuid(), %L, %L, %L)', :'gr', :de, jsonb_build_array(jsonb_build_object('device', :de, 'wrapped', :'w'), jsonb_build_object('device', :df, 'wrapped', :'w'))), 'groupe pas prêt');

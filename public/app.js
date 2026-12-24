@@ -92,7 +92,44 @@ async function enter() {
   setTimeout(() => { if (!navigator.connection?.saveData) livekit().catch(() => {}); }, 2500);
 }
 // Tout ce qui demande le réseau : au démarrage, ou à son retour si Break s'est ouvert sans lui.
-function goLive() { if (S.live) return; S.live = true; loadPause(); listen(); syncPush(); loadMe(); restoreJobs(); const me = S.me.id; setTimeout(() => S.me?.id === me && stockUp(), 4000); }
+function goLive() { if (S.live) return; S.live = true; E2E.init().catch(() => {}); loadPause(); listen(); syncPush(); loadMe(); restoreJobs(); const me = S.me.id; setTimeout(() => S.me?.id === me && stockUp(), 4000); }
+
+/* ---------- Chiffrement de bout en bout ---------- */
+const E2E = {
+  st: new Map(), seen: new Map(), dev: null, job: null,
+  // Clé de l'appareil, puis inscription de sa partie publique.
+  local() { const me = S.me.id; return this.dev?.id === 'cle-' + me ? Promise.resolve(this.dev) : (this.making ||= CLE.device(me, true).then(d => this.dev = d).finally(() => { this.making = null; })); },
+  init() { return this.job ||= (async () => { const d = await this.local(); await run(sb.rpc('register_device', { p_id: d.dev, p_pub: d.pub, p_label: thisDevice() })); return d; })().catch(e => { this.job = null; throw e; }); },
+  ask: async ek => { const d = await E2E.local(), w = (await run(sb.rpc('my_key', { p_id: ek, p_device: d.dev })))[0]; if (w?.by_user) E2E.note([{ id: w.by_device, user_id: w.by_user, pub: w.by_pub }], w.conversation_id); return w; },
+  // État d'une discussion : ses appareils et sa clé actuelle. Gardé cinq minutes, ou jusqu'au prochain changement annoncé.
+  state(c, fresh) { const o = this.st.get(c); if (!fresh && o && Date.now() - o.at < 3e5) return o.p; const p = this.init().then(() => run(sb.rpc('conv_crypto', { p_conversation: c }))).then(x => { this.note(x.devices, c); return x; }); this.st.set(c, { p, at: Date.now() }); p.catch(() => this.st.delete(c)); return p; },
+  // Chiffre le texte d'un message. Renvoie null tant que la discussion n'est pas prête ; ensuite, plus jamais de texte en clair.
+  async seal(m, fresh) {
+    const c = m.conversation_id, was = conv(c)?.ek; let d; try { d = await this.local(); } catch { if (was) throw { code: 'cle' }; return null; } const last = async ek => { const k = ek && await CLE.key(d, ek, c, this.ask); return k && { enc: await CLE.seal(k, m, m.body), ek }; };
+    for (let n = 0; n < 4; n++) {
+      let x; try { if (!navigator.onLine) throw { message: 'fetch' }; x = await soon(this.state(c, fresh || n), 15e3); } catch (e) { if (!was) { if (!navigator.onLine) return null; throw e; } const o = isNet(e) && await last(was).catch(() => null); if (o) return o; throw e; }
+      if (!x.ready && !x.ek) return null; if (x.ok) { const o = await last(x.ek).catch(() => null); if (o) return o; }
+      const k = await CLE.create(d, c, x.devices);
+      try { await run(sb.rpc('new_epoch', { p_id: k.id, p_conversation: c, p_device: d.dev, p_keys: k.keys })); } catch (e) { if (e.code === 'BK003') return null; if (e.code === 'BK001') { this.job = null; continue; } throw e; }
+      await CLE.keep(k.id, c, k.key); this.st.set(c, { p: Promise.resolve({ ...x, ek: k.id, ok: true }), at: Date.now() }); const v = conv(c); if (v) v.ek = k.id; return last(k.id);
+    }
+    throw { message: 'fetch' };
+  },
+  // Déchiffre sur place. Un message chiffré avant l'arrivée de cet appareil reste illisible.
+  async open(l) {
+    for (const m of l) { if (!m.enc || m.deleted_at) continue; const id = m.id + m.ek; if (this.seen.has(id)) { m.body = this.seen.get(id); continue; }
+      try { const k = await CLE.key(await this.local(), m.ek, m.conversation_id, this.ask); if (!k) { m.locked = true; continue; } m.body = await CLE.open(k, m); if (this.seen.size > 3000) this.seen.clear(); this.seen.set(id, m.body); } catch { m.locked = true; } }
+    return l;
+  },
+  // Prévient quand une personne connue apparaît avec un nouvel appareil.
+  note(devices, c) {
+    let k; try { k = JSON.parse(mem.get('appareils')) || {}; } catch { k = {}; } const now = Date.now(), fresh = new Set();
+    for (const d of devices) { if (d.user_id === S.me?.id) continue; const u = k[d.user_id] ||= {}; if (u[d.id]?.[0] === d.pub) continue; if (Object.keys(u).length) fresh.add(d.user_id); u[d.id] = [d.pub, now]; }
+    mem.set('appareils', JSON.stringify(k)); fresh.forEach(u => { const p = people(c).find(x => x.id === u); if (p) toast(p.name.split(' ')[0] + ' utilise un nouvel appareil'); });
+  },
+  reset() { this.st.clear(); this.seen.clear(); this.dev = this.job = null; CLE.forget(); },
+};
+const thisDevice = () => { const u = navigator.userAgent; return (/iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) || apple ? 'iPad' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'Windows' : /Mac/.test(u) ? 'Mac' : 'Ordinateur') + ', ' + (/Edg\//.test(u) ? 'Edge' : /Firefox|FxiOS/.test(u) ? 'Firefox' : /Chrome|CriOS/.test(u) ? 'Chrome' : 'Safari'); };
 
 /* ---------- Sans réseau ---------- */
 // Une copie des discussions récentes reste sur l'appareil, et les messages écrits hors connexion attendent leur tour.
@@ -106,20 +143,20 @@ async function stockUp() { if (navigator.connection?.saveData) return; const me 
 let down = false, dt; const setDown = v => { if (down !== v) { down = v; document.querySelectorAll('.net').forEach(o => { o.hidden = !v; }); head(); } clearTimeout(dt); if (v || queued().length) dt = setTimeout(() => S.me && !document.hidden && navigator.onLine ? refresh() : setDown(down), 12e3); };
 const queued = () => [...S.msgs.values()].flat().filter(m => m.queued).sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
 const dropBox = id => DB.del('files', 'msg-' + id).catch(() => {});
-const ahead = m => { const c = conv(m.conversation_id); if (c) { Object.assign(c, { last_sender: S.me.id, last_body: m.body, last_deleted: false, last_file_type: m.file_type || null, last_file_name: m.file_name || null, last_file_wave: m.file_wave || null, last_message_at: m.created_at }); if (S.tab === 'chats') rows(); } };
+const ahead = m => { const c = conv(m.conversation_id); if (c) { Object.assign(c, { last_sender: S.me.id, last_body: m.body, last_locked: false, last_deleted: false, last_file_type: m.file_type || null, last_file_name: m.file_name || null, last_file_wave: m.file_wave || null, last_message_at: m.created_at }); if (S.tab === 'chats') rows(); } };
 function hold(m) {
   m.pending = m.queued = true; ahead(m);
   if (S.chat === m.conversation_id) log(); setDown(down || !navigator.onLine); if (!m.sync) { m.sync = true; navigator.serviceWorker?.ready.then(r => r.sync?.register('messages')).catch(() => {}); }
 }
 let flushing = false;
 async function flush() { if (flushing) return; flushing = true; try { for (let m; (m = queued()[0]) && S.me;) { await deliver(m); if (m.queued) break; } } finally { flushing = false; } }
-async function restoreBox() { let l; try { l = await DB.do('files', 'readonly', o => o.getAll(IDBKeyRange.bound('msg-', 'msg.'))); } catch { return; } for (const x of l) if (x.me === S.me?.id && !(S.msgs.get(x.row.conversation_id) || []).some(m => m.id === x.row.id)) merge(x.row.conversation_id, [{ ...x.row, created_at: x.at, reactions: [], pending: true, queued: true }]); queued().forEach(ahead); }
+async function restoreBox() { let l; try { l = await DB.do('files', 'readonly', o => o.getAll(IDBKeyRange.bound('msg-', 'msg.'))); } catch { return; } for (const x of l) if (x.me === S.me?.id && !(S.msgs.get(x.row.conversation_id) || []).some(m => m.id === x.row.id)) merge(x.row.conversation_id, [{ ...x.row, body: x.text ?? x.row.body, enc: undefined, created_at: x.at, reactions: [], pending: true, queued: true }]); queued().forEach(ahead); }
 addEventListener('offline', () => S.me && setDown(true));
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.boite && S.me) flush(); });
 // Une session expirée ne peut pas être renouvelée sans réseau : on ouvre quand même la copie de l'appareil.
 setTimeout(() => { if (S.me) return; let uid; try { uid = JSON.parse(localStorage.getItem('sb-' + new URL(CONFIG.url).hostname.split('.')[0] + '-auth-token')).user.id; } catch {} if (uid) fromCache(uid); }, navigator.onLine ? 5000 : 0);
 
-function signedOut() { opening = null; down = false; clearTimeout(dt); clearTimeout(kt); ['cache', 'msg-'].forEach(k => DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound(k, k + '\uffff'))).catch(() => {})); mem.set('contacts', null); mem.set('fonds', null); fondUrls.clear(); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('fond-', 'fond.'))).catch(() => {}); found = null; if (rec) stopRec(false); stopVoice(); ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); if (call) endCall(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
+function signedOut() { opening = null; E2E.reset(); mem.set('appareils', null); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('ck-', 'ck.'))).catch(() => {}); down = false; clearTimeout(dt); clearTimeout(kt); ['cache', 'msg-'].forEach(k => DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound(k, k + '\uffff'))).catch(() => {})); mem.set('contacts', null); mem.set('fonds', null); fondUrls.clear(); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('fond-', 'fond.'))).catch(() => {}); found = null; if (rec) stopRec(false); stopVoice(); ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); if (call) endCall(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
 // Lien d'invitation : https://…/?u=identifiant, gardé pendant la connexion.
 const store = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
 function invite() { if (store.get('pause')) { store.set('pause', null); loadPause().then(() => S.pause && sheets.pz()); } const m = store.get('ouvrir'); if (m) { store.set('ouvrir', null); if (store.get('repondre')) loadCalls(); if (conv(m)) return openChat(m); } const c = store.get('canal'); if (c) { store.set('canal', null); return A.chan(c); } const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
@@ -132,6 +169,7 @@ async function refresh() {
   try {
     if (!(await soon(sb.auth.getSession(), 15e3)).data.session) throw { message: 'fetch' };
     const [convs, mem] = await soon(Promise.all([run(sb.rpc('my_conversations')), all(() => sb.from('members').select('conversation_id,user_id,role,last_read_at,profiles(name,handle,avatar_url,about)').order('conversation_id').order('user_id'))]), 20e3);
+    const last = convs.filter(c => c.last_enc).map(c => ({ c, id: c.last_id, conversation_id: c.id, sender_id: c.last_sender, enc: c.last_enc, ek: c.last_ek })); await E2E.open(last); last.forEach(m => { m.c.last_body = m.body || null; m.c.last_locked = !!m.locked; });
     if (S.me?.id !== who) return; setDown(false); const back = S.cached; S.cached = false; if (back) goLive();
     S.convs = convs; S.mem = new Map(); mem.forEach(m => { if (!S.mem.has(m.conversation_id)) S.mem.set(m.conversation_id, []); S.mem.get(m.conversation_id).push({ ...m.profiles, id: m.user_id, role: m.role, read: m.last_read_at }); });
     if (!S.ready) { S.ready = true; nudge(); }
@@ -145,16 +183,16 @@ const title = c => c.kind === 'group' ? c.name : other(c.id)?.name || 'Compte su
 const pic = (c, cls) => c.kind === 'group' ? av(c.name, c.avatar_url, c.id, cls) : av(title(c), other(c.id)?.avatar_url, other(c.id)?.id || c.id, cls);
 const contacts = () => { const m = new Map(); S.mem.forEach(l => l.forEach(p => p.id !== S.me.id && m.set(p.id, p))); return [...m.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr')); };
 const FILE = ['file_path', 'file_name', 'file_type', 'file_size', 'file_w', 'file_h', 'file_r2', 'file_ms', 'file_wave'];
-const MSG = 'id,conversation_id,sender_id,body,' + FILE.join() + ',reply_to,created_at,deleted_at,reactions(user_id,emoji)';
+const MSG = 'id,conversation_id,sender_id,body,' + FILE.join() + ',enc,ek,reply_to,created_at,deleted_at,reactions(user_id,emoji)';
 function merge(cid, list) {
-  const m = new Map((S.msgs.get(cid) || []).map(x => [x.id, x])); list.forEach(x => m.set(x.id, x));
+  const m = new Map((S.msgs.get(cid) || []).map(x => [x.id, x])); list.forEach(x => { const o = m.get(x.id); if (x.locked && o?.body) { x.body = o.body; x.locked = false; } m.set(x.id, x); });
   S.msgs.set(cid, [...m.values()].sort((a, b) => new Date(a.created_at) - new Date(b.created_at)));
 }
 async function load(cid, older) {
   const have = S.msgs.get(cid) || [];
   let q = sb.from('messages').select(MSG).eq('conversation_id', cid).order('created_at', { ascending: false }).limit(50);
   if (older && have.length) q = q.lt('created_at', have[0].created_at);
-  const l = await run(q);
+  const l = await E2E.open(await run(q));
   if (older || !S.more.has(cid)) S.more.set(cid, l.length === 50);
   // Une longue coupure a pu laisser un trou : on repart alors des derniers messages.
   if (!older && have.length && l.length === 50 && !l.some(m => have.some(h => h.id === m.id))) { S.msgs.set(cid, have.filter(m => m.pending || m.failed)); S.more.set(cid, true); }
@@ -165,7 +203,7 @@ const quotes = new Map();
 // Texte des messages cités qui ne sont pas encore chargés à l'écran.
 async function cited(cid, l) {
   const known = new Set((S.msgs.get(cid) || []).map(m => m.id)), miss = [...new Set(l.map(m => m.reply_to).filter(r => r && !known.has(r) && !quotes.has(r)))];
-  if (miss.length) (await run(sb.from('messages').select('id,sender_id,body,file_type,file_name').in('id', miss))).forEach(m => quotes.set(m.id, m));
+  if (miss.length) (await E2E.open(await run(sb.from('messages').select('id,conversation_id,sender_id,body,enc,ek,deleted_at,file_type,file_name').in('id', miss)))).forEach(m => quotes.set(m.id, m));
 }
 async function readNow() {
   const c = conv(S.chat); if (!c || S.tab !== 'chats' || document.hidden) return;
@@ -179,14 +217,15 @@ async function listen() {
   await sb.realtime.setAuth();
   live = sb.channel('user:' + S.me.id, { config: { private: true } })
     .on('broadcast', { event: 'message' }, ({ payload }) => onMessage(payload))
-    .on('broadcast', { event: 'members' }, soonRefresh)
+    .on('broadcast', { event: 'members' }, ({ payload }) => { E2E.st.delete(payload?.conversation_id); soonRefresh(); })
+    .on('broadcast', { event: 'cles' }, () => { E2E.st.clear(); setTimeout(() => S.chat && E2E.state(S.chat).catch(() => {}), 1500); })
     .on('broadcast', { event: 'call' }, () => loadCalls())
     .on('broadcast', { event: 'status' }, () => loadSts())
     .on('broadcast', { event: 'channel' }, ({ payload }) => { loadChans(); if (S.chan === payload.channel_id) loadPosts(S.chan); })
     .subscribe(s => { if (s === 'SUBSCRIBED') catchUp(); });
 }
 async function onMessage({ conversation_id: c, message_id: id }) {
-  if (S.msgs.has(c)) try { const l = await run(sb.from('messages').select(MSG).eq('id', id)); merge(c, l); await cited(c, l); const w = l[0]?.sender_id; if (S.chat === c && S.typing.has(w)) { clearTimeout(S.typing.get(w)); S.typing.delete(w); head(); } if (S.chat === c) log(); } catch {}
+  if (S.msgs.has(c)) try { const l = await E2E.open(await run(sb.from('messages').select(MSG).eq('id', id))); merge(c, l); await cited(c, l); const w = l[0]?.sender_id; if (S.chat === c && S.typing.has(w)) { clearTimeout(S.typing.get(w)); S.typing.delete(w); head(); } if (S.chat === c) log(); } catch {}
   await refresh(); if (S.chat === c) readNow();
 }
 // Rattrape ce qui a été manqué (veille du téléphone, coupure).
@@ -216,7 +255,7 @@ function list() {
   if (S.tab === 'chats') { $('#list').innerHTML = h('Discussions', ib('plus', 'new', 'Nouvelle discussion')) + `<div class="find">${I('search')}<input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher" value="${esc(S.q)}"></div><div class="st" id="sts"></div><div id="pz"></div><div class="body"><div class="chips">${[['all', 'Toutes'], ['new', 'Non lues'], ['grp', 'Groupes']].map(([k, l]) => `<button data-a="filter" data-v="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join('')}</div><div id="nudge"></div><div id="rows"></div></div>`; nudge(); stsBar(); return rows(); }
   if (S.tab === 'settings') return void ($('#list').innerHTML = h('Profil') + `<div class="body"><button class="it" data-a="edit">${av(S.me.name, S.me.avatar_url, S.me.id, 'av xl')}<span class="grow"><b class="cut" style="display:block;font-size:20px">${esc(S.me.name)}</b><span class="sub">@${esc(S.me.handle)}</span>${S.me.about ? `<span class="s" style="display:block">${esc(S.me.about)}</span>` : ''}</span>${I('chevron-right')}</button>
     ${[[['palette', 'look', 'Apparence', THEMES.find(t => t[0] === (mem.get('theme') || 'majorelle'))?.[1] || ''], [pushed() ? 'bell' : 'bell-off', 'notif', 'Notifications', pushed() ? 'Activées sur cet appareil' : 'Désactivées sur cet appareil'], ['lock', 'verrou', 'Verrouiller Break', LOCK.cfg() ? (LOCK.cfg().bio ? 'Activé, avec empreinte ou visage' : 'Activé') : 'Code, mot de passe, empreinte ou visage']],
-      [['book-user', 'contacts', 'Mes contacts', 'Téléphone et Google'], ['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], ['ban', 'blocked', 'Personnes bloquées', S.blocks.length ? S.blocks.length + (S.blocks.length > 1 ? ' personnes' : ' personne') : 'Aucune']],
+      [['smartphone', 'devices', 'Mes appareils', 'Clés de chiffrement'], ['book-user', 'contacts', 'Mes contacts', 'Téléphone et Google'], ['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], ['ban', 'blocked', 'Personnes bloquées', S.blocks.length ? S.blocks.length + (S.blocks.length > 1 ? ' personnes' : ' personne') : 'Aucune']],
       [...(S.set.moderator ? [['shield', 'moderation', 'Modération', S.set.open_reports > 0 ? S.set.open_reports + ' à examiner' : 'Rien à examiner']] : []), ['smartphone', 'install', 'Installer Break', 'Sur téléphone, tablette et ordinateur'], ['info', 'about', 'À propos', 'Confidentialité et crédits photo']]].map(g => `<div class="box">${g.map(([i, a, t, d]) => `<button class="it" data-a="${a}"><span class="ib">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub"><span class="cut">${d}</span></span></span></button>`).join('')}</div>`).join('')}
     <div class="box"><button class="it miss" data-a="logout"><span class="ib">${I('log-out')}</span><b>Se déconnecter</b></button></div></div>`);
   if (S.tab === 'status') return void ($('#list').innerHTML = h('Statuts', ib('type', 'newstory', 'Statut texte') + ib('camera', 'storyfile', 'Photo ou vidéo')) + `<div class="body">${stsHTML()}</div>`);
@@ -236,7 +275,7 @@ function rows() {
   const q = S.q.trim().toLowerCase();
   o.innerHTML = S.convs.filter(c => (S.filter === 'all' || (S.filter === 'new' ? c.unread > 0 : c.kind === 'group')) && title(c).toLowerCase().includes(q)).map(c => {
     const p = c.last_sender === S.me.id ? 'Vous : ' : c.kind === 'group' && c.last_sender ? (people(c.id).find(x => x.id === c.last_sender)?.name.split(' ')[0] || 'Ancien membre') + ' : ' : '';
-    const d = dayName(c.last_message_at), t = c.last_deleted ? deleted : c.last_body || c.last_file_type ? p + brief({ body: c.last_body, file_type: c.last_file_type, file_name: c.last_file_name, file_wave: c.last_file_wave }) : c.kind === 'group' ? 'Groupe créé, dites bonjour' : 'Dites bonjour';
+    const d = dayName(c.last_message_at), t = c.last_deleted ? deleted : c.last_body || c.last_locked || c.last_file_type ? p + brief({ body: c.last_body, locked: c.last_locked && !c.last_body, file_type: c.last_file_type, file_name: c.last_file_name, file_wave: c.last_file_wave }) : c.kind === 'group' ? 'Groupe créé, dites bonjour' : 'Dites bonjour';
     return `<button class="it" data-a="chat" data-v="${c.id}" ${S.chat === c.id ? 'aria-current="true"' : ''}>${pic(c)}<span class="grow"><span class="top"><b class="cut">${esc(title(c))}</b><time>${d === 'Aujourd’hui' ? hm(c.last_message_at) : d}</time></span><span class="sub"><span class="cut">${esc(t)}</span>${c.muted ? I('bell-off') : ''}${c.unread > 0 ? `<span class="n">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</span></span></button>`;
   }).join('') || '<div class="empty"><p class="mut">Aucune discussion ne correspond.</p></div>';
 }
@@ -289,12 +328,12 @@ function log(keep) {
   const who = new Map(people(c.id).map(p => [p.id, p])), reads = people(c.id).filter(p => p.id !== S.me.id).map(p => new Date(p.read));
   const nameOf = id => id === S.me.id ? 'Vous' : who.get(id)?.name || 'Ancien membre';
   let day = '', prev = null;
-  swap(o, (S.more.get(c.id) ? '<button class="b alt sm" style="align-self:center" data-a="older">Messages précédents</button>' : '') + (l.length ? '' : '<div class="day">Aucun message pour le moment</div>') + l.map(m => {
+  swap(o, (S.more.get(c.id) ? '<button class="b alt sm" style="align-self:center" data-a="older">Messages précédents</button>' : c.ek ? `<button class="day lk" data-a="crypt">${I('lock')}Messages écrits chiffrés de bout en bout</button>` : '') + (l.length ? '' : '<div class="day">Aucun message pour le moment</div>') + l.map(m => {
     const mine = m.sender_id === S.me.id, d = dayName(m.created_at), nd = d !== day, first = nd || prev !== m.sender_id; day = d; prev = m.sender_id;
     const q = m.reply_to && (l.find(x => x.id === m.reply_to) || quotes.get(m.reply_to)), rs = Object.entries((m.reactions || []).reduce((a, r) => (a[r.emoji] = (a[r.emoji] || 0) + 1, a), {}));
     const seen = reads.length && reads.every(r => r >= new Date(m.created_at)), st = !mine || m.deleted_at ? '' : m.failed ? '' : m.pending ? (m.job && !m.sent ? '' : m.queued ? `<span class="wt">${I('clock')}En attente</span>${m.file_path ? '' : `<button data-a="unsend" data-v="${m.id}">Annuler</button>`}` : 'Envoi…') : `<span class="${seen ? 'read' : ''}" role="img" aria-label="${seen ? 'Lu' : 'Envoyé'}">${I(seen ? 'check-check' : 'check')}</span>`;
     return (nd ? `<div class="day">${d}</div>` : '') + `<div class="m ${mine ? 'me' : ''} ${first ? 'first' : ''} ${rs.length ? 'r' : ''} ${pictured(m) ? 'pic2' : ''}" data-m="${m.id}">${c.kind === 'group' && !mine && first ? `<div class="name">${esc(nameOf(m.sender_id))}</div>` : ''}
-      ${m.deleted_at ? `<i class="mut">${deleted}</i>` : `${m.reply_to ? `<button class="q" data-a="jump" data-v="${m.reply_to}" aria-label="Voir le message cité"><b>${esc(q ? nameOf(q.sender_id) : '')}</b><span class="cut" style="display:block">${esc(q ? brief(q) : 'Message')}</span></button>` : ''}${m.file_path ? media(m) : ''}${m.body ? `<span class="tx ${jumbo(m.body) ? 'jumbo' : ''}">${linkify(m.body)}</span>` : ''}`}
+      ${m.deleted_at ? `<i class="mut">${deleted}</i>` : `${m.reply_to ? `<button class="q" data-a="jump" data-v="${m.reply_to}" aria-label="Voir le message cité"><b>${esc(q ? nameOf(q.sender_id) : '')}</b><span class="cut" style="display:block">${esc(q ? brief(q) : 'Message')}</span></button>` : ''}${m.file_path ? media(m) : ''}${m.body ? `<span class="tx ${jumbo(m.body) ? 'jumbo' : ''}">${linkify(m.body)}</span>` : m.locked ? `<i class="mut lk">${I('lock')}Message chiffré, illisible sur cet appareil</i>` : ''}`}
       <div class="h">${m.failed ? `<button class="miss" data-a="resend" data-v="${m.id}">Non envoyé, réessayer</button>` : hm(m.created_at) + ' ' + st}${m.deleted_at || m.pending || m.failed ? '' : `<button class="act rep" data-a="reply" data-v="${m.id}" aria-label="Répondre à ce message" title="Répondre">${I('reply')}</button><button class="act" data-a="act" data-v="${m.id}" aria-label="Actions sur le message">${I('smile')}</button>`}</div>${rs.length ? `<span class="re">${rs.map(([e, n]) => esc(e) + (n > 1 ? ' ' + n : '')).join(' ')}</span>` : ''}</div>`;
   }).join(''));
   sign(l.flatMap(m => m.file_path && pictured(m) && shown(m) ? [[shown(m), m.file_r2]] : m.file_wave ? [[m.file_path, m.file_r2]] : []));
@@ -311,15 +350,18 @@ async function openChat(id) {
 }
 async function deliver(m) {
   m.pending = true; m.failed = false; if (S.chat === m.conversation_id) log();
-  const row = { id: m.id, conversation_id: m.conversation_id, sender_id: m.sender_id, body: m.body, reply_to: m.reply_to, ...(m.file_path ? Object.fromEntries(FILE.map(k => [k, m[k]])) : {}) };
-  if (!m.file_path) DB.put('files', { id: 'msg-' + m.id, me: m.sender_id, at: m.created_at, token: bearer, key: CONFIG.key, row }).catch(() => {});
+  // Le texte part chiffré dès que la discussion l'est. S'il ne peut pas l'être maintenant, il attend ici, jamais en clair.
+  const make = async fresh => { if (m.body) m.sealed = await E2E.seal(m, fresh); return { id: m.id, conversation_id: m.conversation_id, sender_id: m.sender_id, body: m.sealed ? null : m.body, enc: m.sealed?.enc || null, ek: m.sealed?.ek || null, reply_to: m.reply_to, ...(m.file_path ? Object.fromEntries(FILE.map(k => [k, m[k]])) : {}) }; };
+  const box = (row, wait) => { if (!m.file_path && !m.gone) DB.put('files', { id: 'msg-' + m.id, me: m.sender_id, at: m.created_at, token: bearer, key: CONFIG.key, text: m.body, wait, row: row || { id: m.id, conversation_id: m.conversation_id, sender_id: m.sender_id, reply_to: m.reply_to } }).catch(() => {}); };
+  let row = null, bad = null; box(null, true); try { row = await make(); box(row, false); } catch (e) { bad = e; }
+  if (m.gone) return; if (bad) { if (isNet(bad)) return hold(m); m.queued = m.pending = false; m.failed = true; dropBox(m.id); if (S.chat === m.conversation_id) log(); return toast('Message non chiffré, donc non envoyé'); }
   if (!navigator.onLine || (!m.queued && queued().length)) { hold(m); if (navigator.onLine) flush(); return; }
-  let error; try { if (!(await soon(sb.auth.getSession(), 15e3)).data.session) throw { message: 'fetch' }; ({ error } = await soon(sb.from('messages').insert(row), 20e3)); } catch (e) { error = e; }
+  let error; try { if (!(await soon(sb.auth.getSession(), 15e3)).data.session) throw { message: 'fetch' }; ({ error } = await soon(sb.from('messages').insert(row), 20e3)); if (error?.code === 'BK001' || error?.code === 'BK004') { row = await make(true); ({ error } = await soon(sb.from('messages').insert(row), 20e3)); } } catch (e) { error = e; }
   if (m.gone) return; if (error && isNet(error)) return hold(m);
   m.queued = false; dropBox(m.id);
   if (error && error.code !== '23505') { m.pending = false; m.failed = true; if (S.chat === m.conversation_id) log(); if (error.code === '42501') toast(conv(m.conversation_id)?.kind === 'direct' ? 'Cette personne ne reçoit pas vos messages' : 'Envoi refusé'); return; }
   if (m.job) dropJob(m.id);
-  try { merge(m.conversation_id, await run(sb.from('messages').select(MSG).eq('id', m.id))); } catch { m.pending = false; }
+  try { merge(m.conversation_id, await E2E.open(await run(sb.from('messages').select(MSG).eq('id', m.id)))); } catch { m.pending = false; }
   if (S.chat === m.conversation_id) log(); keepCache(); soonRefresh();
 }
 
@@ -340,7 +382,7 @@ const MAX = 5 * 1024 ** 3, TTL = 4 * 3600, box = sb.storage.from('fichiers');
 const size = n => n < 1e3 ? n + ' o' : n < 1048576 ? Math.ceil(n / 1024) + ' Ko' : n < 1073741824 ? (n / 1048576).toLocaleString('fr-FR', { maximumFractionDigits: n < 10485760 ? 1 : 0 }) + ' Mo' : (n / 1073741824).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' Go';
 const isPhoto = m => /^image\//.test(m.file_type || '') && !!m.file_w, isVideo = m => /^video\//.test(m.file_type || '');
 const pictured = m => !m.deleted_at && (isPhoto(m) || isVideo(m)), shown = m => !isVideo(m) ? m.file_path : m.file_w ? m.file_path + '.jpg' : null;
-const brief = m => m.body || (!m.file_type ? deleted : m.file_wave ? 'Message vocal' : isVideo(m) ? 'Vidéo' : /^image\//.test(m.file_type) ? 'Photo' : m.file_name || 'Fichier');
+const brief = m => m.body || (m.locked ? 'Message chiffré' : '') || (!m.file_type ? deleted : m.file_wave ? 'Message vocal' : isVideo(m) ? 'Vidéo' : /^image\//.test(m.file_type) ? 'Photo' : m.file_name || 'Fichier');
 // Adresses temporaires : le stockage est privé.
 const urls = new Map(), ups = new Map();
 // iPhone : une application web n'écrit pas directement dans Photos ou Fichiers. On prépare le fichier, puis le menu d'Apple l'enregistre.
@@ -483,7 +525,7 @@ const DB = {
   put(s, v) { return this.do(s, 'readwrite', o => o.put(v)); }, get(s, k) { return this.do(s, 'readonly', o => o.get(k)); }, all(s) { return this.do(s, 'readonly', o => o.getAll()); }, del(s, k) { return this.do(s, 'readwrite', o => o.delete(k)); }, clear(s) { return this.do(s, 'readwrite', o => o.clear()); },
 };
 const PIECE = 8 * 1024 * 1024;
-const jobOf = m => ({ id: m.id, me: S.me?.id, to: m.to, at: m.created_at, row: { id: m.id, body: m.body || null, reply_to: m.reply_to || null, ...Object.fromEntries(FILE.map(k => [k, m[k]])) }, st: m.st || {}, ticket: m.plan?.ticket || null, bg: !!m.bg });
+const jobOf = m => ({ id: m.id, me: S.me?.id, to: m.to, at: m.created_at, text: m.body || null, row: { id: m.id, body: m.sealed ? null : m.body || null, enc: m.sealed?.enc || null, ek: m.sealed?.ek || null, reply_to: m.reply_to || null, ...Object.fromEntries(FILE.map(k => [k, m[k]])) }, st: m.st || {}, ticket: m.plan?.ticket || null, bg: !!m.bg });
 const keepJob = (m, st) => { m.st = st; if (st.up && canBg() && !m.plan && m.file_size > PIECE) plan(m); DB.get('jobs', m.id).then(j => j && DB.put('jobs', jobOf(m))).catch(() => {}); };
 const dropJob = id => { DB.del('jobs', id).catch(() => {}); DB.del('files', id).catch(() => {}); };
 // Android (Chrome) sait terminer un envoi sans l'application : on lui passe les morceaux restants quand on quitte Break.
@@ -491,6 +533,7 @@ const canBg = () => 'BackgroundFetchManager' in window && !!navigator.serviceWor
 const plan = m => { m.plan = {}; r2('plan', { path: m.file_path, uploadId: m.st.up.uploadId }).then(d => { m.plan = d; keepJob(m, m.st); }).catch(() => { m.plan = null; }); };
 async function handOff(m) {
   const st = m.job.state(), x = m.blob; if (m.bg || !m.pending || !st.up || !st.thumbed || !m.plan?.urls) return false; const n = Math.ceil(x.size / PIECE), left = []; for (let i = 0; i < n; i++) if (!st.tags[i]) left.push(i); if (!left.length) return false;
+  if (m.body && m.to.k === 'chat' && !m.sealed) { try { m.sealed = await E2E.seal(m); } catch { return false; } if (!m.pending || m.bg) return false; }
   m.job.stop(); m.bg = true; m.st = st;
   try {
     await DB.put('jobs', jobOf(m)); const reg = await navigator.serviceWorker.ready;
@@ -503,14 +546,14 @@ function follow(m, f) { const base = m.file_size - f.uploadTotal; f.onprogress =
 async function bgDone(id, ok) {
   const m = ups.get(id) || wait.get(id); if (!m) { if (ok) { catchUp(); } return; } m.bg = false; m.fetch = null; if (!ok) { const j = await DB.get('jobs', id).catch(() => null); if (j?.st) m.job = m.remake(j.st); return document.hidden ? void (m.failed = true) : upload(m); }
   ups.delete(id); m.sent = true; awake(); if (wait.delete(id)) { m.to.k === 'status' ? await loadSts() : await loadPosts(m.to.id); return repaint(m); }
-  m.pending = false; try { merge(m.conversation_id, await run(sb.from('messages').select(MSG).eq('id', id))); } catch {} repaint(m); soonRefresh();
+  m.pending = false; try { merge(m.conversation_id, await E2E.open(await run(sb.from('messages').select(MSG).eq('id', id)))); } catch {} repaint(m); soonRefresh();
 }
 // À l'ouverture : reprend les envois restés en plan, sans rien demander.
 async function restoreJobs() {
   let l; try { l = await DB.all('jobs'); } catch { return; } const reg = canBg() ? await navigator.serviceWorker.ready : null;
   for (const j of l) {
     if (j.me !== S.me?.id || ups.has(j.id) || wait.has(j.id)) continue; if (Date.now() - new Date(j.at) > 6 * 864e5) { dropJob(j.id); continue; } const f = await DB.get('files', j.id).catch(() => null); if (!f?.blob) { dropJob(j.id); continue; }
-    if (j.to.k === 'chat' && !conv(j.to.id)) { dropJob(j.id); continue; } const w = j.row, m = prepare({ name: w.file_name, type: w.file_type, blob: f.blob, thumb: f.thumb, w: w.file_w, h: w.file_h, ms: w.file_ms, wave: w.file_wave }, w.body, w.reply_to, j, j.st || {}); m.st = j.st; if (j.st?.up) m.p = Math.min(99, j.st.tags.filter(Boolean).length * PIECE / w.file_size * 100);
+    if (j.to.k === 'chat' && !conv(j.to.id)) { dropJob(j.id); continue; } const w = j.row, m = prepare({ name: w.file_name, type: w.file_type, blob: f.blob, thumb: f.thumb, w: w.file_w, h: w.file_h, ms: w.file_ms, wave: w.file_wave }, j.text ?? w.body, w.reply_to, j, j.st || {}); m.st = j.st; if (j.st?.up) m.p = Math.min(99, j.st.tags.filter(Boolean).length * PIECE / w.file_size * 100);
     const b = j.bg && await reg?.backgroundFetch.get('envoi-' + j.id).catch(() => null); if (b && !b.result) { m.bg = m.pending = true; ups.set(m.id, m); follow(m, b); repaint(m); } else upload(m);
   }
 }
@@ -688,7 +731,7 @@ async function subscribePush() {
   let sub = await reg.pushManager.getSubscription(); const old = sub?.options?.applicationServerKey;
   if (old && String(new Uint8Array(old)) !== String(key)) { await sub.unsubscribe(); sub = null; }
   sub ||= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-  const j = sub.toJSON(); await run(sb.rpc('save_push', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_text: mem.get('notif-texte') === 'oui' }));
+  const j = sub.toJSON(); await run(sb.rpc('save_push', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_text: mem.get('notif-texte') === 'oui', p_device: (await E2E.init().catch(() => null))?.dev || null }));
 }
 async function pushOn() {
   if (!canPush()) return apple && !installed() ? sheet('Installez d’abord Break', '<p>Sur iPhone, les notifications marchent seulement quand Break est sur l’écran d’accueil.</p><p>Dans <b>Safari</b>, touchez Partager puis <b>Sur l’écran d’accueil</b>. Ouvrez ensuite Break avec sa nouvelle icône et revenez ici.</p><button class="b" data-a="close">D’accord</button>') : toast('Ce navigateur ne propose pas les notifications');
@@ -1102,11 +1145,20 @@ const sheets = {
     const c = conv(S.chat), l = people(c.id), adm = l.find(p => p.id === S.me.id)?.role === 'admin', g = c.kind === 'group';
     sheet(g ? 'Infos du groupe' : 'Infos du contact', `<div class="center">${bigAv(title(c), g ? c.avatar_url : other(c.id)?.avatar_url, g ? c.id : other(c.id)?.id || c.id)}<h2>${esc(title(c))}</h2><p class="mut">${g ? l.length + (l.length > 1 ? ' membres' : ' membre') : other(c.id) ? '@' + esc(other(c.id).handle) : ''}</p>${!g && other(c.id)?.about ? `<p>${esc(other(c.id).about)}</p>` : ''}</div>
       ${g && adm ? finder('addmember', 'Ajouter') : ''}${g ? `<div>${l.map(p => `<div class="opt">${av(p.name, p.avatar_url, p.id)}<span class="grow"><b class="cut" style="display:block">${esc(p.name)}${p.id === S.me.id ? ' (vous)' : ''}</b>${p.role === 'admin' ? '<span class="s mut">Administrateur</span>' : ''}</span>${p.id !== S.me.id ? ib('message-circle', 'direct', 'Écrire', p.id) + ib('flag', 'signaler', 'Signaler', 'user|' + p.id) + (adm ? ib('x', 'kick', 'Retirer du groupe', p.id) : '') : ''}</div>`).join('')}</div>` : ''}
-      ${g && adm ? `<button class="opt" data-a="editgroup">${I('settings')}<b>Modifier le nom et la photo</b></button>` : ''}<button class="opt" data-a="fond" data-v="${c.id}">${I('image')}<b>Fond et couleur des bulles</b></button><button class="opt" data-a="mute">${I(c.muted ? 'bell' : 'bell-off')}<b>${c.muted ? 'Réactiver les notifications' : 'Mettre en sourdine'}</b></button>${g ? `<button class="opt miss" data-a="leave">${I('log-out')}<b>Quitter le groupe</b></button>` : other(c.id) ? `${S.blocks.some(x => x.id === other(c.id).id) ? `<button class="opt" data-a="unblock" data-v="${other(c.id).id}">${I('ban')}<b>Débloquer</b></button>` : `<button class="opt miss" data-a="block" data-v="${other(c.id).id}">${I('ban')}<b>Bloquer</b></button>`}<button class="opt miss" data-a="signaler" data-v="user|${other(c.id).id}">${I('flag')}<b>Signaler</b></button>` : ''}`);
+      ${g && adm ? `<button class="opt" data-a="editgroup">${I('settings')}<b>Modifier le nom et la photo</b></button>` : ''}<button class="opt" data-a="fond" data-v="${c.id}">${I('image')}<b>Fond et couleur des bulles</b></button><button class="opt" data-a="crypt">${I('lock')}<b>Chiffrement</b></button><button class="opt" data-a="mute">${I(c.muted ? 'bell' : 'bell-off')}<b>${c.muted ? 'Réactiver les notifications' : 'Mettre en sourdine'}</b></button>${g ? `<button class="opt miss" data-a="leave">${I('log-out')}<b>Quitter le groupe</b></button>` : other(c.id) ? `${S.blocks.some(x => x.id === other(c.id).id) ? `<button class="opt" data-a="unblock" data-v="${other(c.id).id}">${I('ban')}<b>Débloquer</b></button>` : `<button class="opt miss" data-a="block" data-v="${other(c.id).id}">${I('ban')}<b>Bloquer</b></button>`}<button class="opt miss" data-a="signaler" data-v="user|${other(c.id).id}">${I('flag')}<b>Signaler</b></button>` : ''}`);
   },
   act: id => { const m = S.msgs.get(S.chat)?.find(x => x.id === id); if (!m) return; const mine = m.reactions?.find(r => r.user_id === S.me.id)?.emoji;
     sheet('Message', `<div class="emo">${['👍', '❤️', '😂', '😮', '😢', '🙏'].concat(mine && !['👍', '❤️', '😂', '😮', '😢', '🙏'].includes(mine) ? [mine] : []).slice(-6).map(e => `<button data-a="react" data-v="${id}|${e}" aria-pressed="${e === mine}">${e}</button>`).join('')}<button data-a="morereact" data-v="${id}" aria-label="Plus d’émojis">${I('plus')}</button></div><div><button class="opt" data-a="reply" data-v="${id}">${I('reply')}<b>Répondre</b></button>${m.file_path ? `<button class="opt" data-a="download" data-v="${id}">${I('download')}<b>${apple ? 'Enregistrer' : 'Télécharger'}</b></button>` : ''}${m.body ? `<button class="opt" data-a="copymsg" data-v="${id}">${I('type')}<b>Copier le texte</b></button>` : ''}${m.sender_id === S.me.id ? `<button class="opt miss" data-a="del" data-v="${id}">${I('x')}<b>Supprimer pour tout le monde</b></button>` : `<button class="opt miss" data-a="signaler" data-v="message|${id}">${I('flag')}<b>Signaler</b></button>`}</div>`); },
   edit: () => { draft = null; sheet('Modifier mon profil', profileForm('Enregistrer')); },
+  async crypt() {
+    const c = conv(S.chat); if (!c) return; sheet('Chiffrement', '<p class="mut" role="status">Chargement…</p>'); const x = await E2E.state(c.id, true).catch(() => null), on = () => $('#sheet').open && $('#sheet h2')?.textContent === 'Chiffrement'; if (!on()) return;
+    const wait = x && !x.ek && !x.ready ? people(c.id).filter(p => !x.devices.some(d => d.user_id === p.id)).map(p => p.name.split(' ')[0]) : [], code = x && (x.ek || x.ready) ? await CLE.digits(x.devices) : null; if (!on()) return;
+    sheet('Chiffrement', !x ? '<p>Vérifiez votre réseau, puis réessayez.</p>' : !code ? `<p>Cette discussion n’est pas encore chiffrée. Elle le sera quand ${wait.length > 3 ? wait.length + ' personnes auront' : esc(wait.join(', ')) + (wait.length > 1 ? ' auront' : ' aura')} ouvert la nouvelle version de Break.</p>` : `<p>Les <b>messages écrits</b> et les légendes sont chiffrés sur votre appareil. Seules les personnes de la discussion peuvent les lire, pas même Break.</p><p class="mut">Les photos, vocaux, fichiers, appels et statuts ne sont pas encore chiffrés de cette façon.</p><h3>Code de sécurité</h3><p class="code">${code.join(' ')}</p><p class="s mut">Comparez-le de vive voix. S’il est identique des deux côtés, personne ne s’est glissé entre vous. Il change quand quelqu’un ajoute un appareil.</p><h3>Appareils</h3>${people(c.id).map(p => { const n = x.devices.filter(d => d.user_id === p.id).length; return `<div class="row">${av(p.name, p.avatar_url, p.id)}<b class="grow cut">${p.id === S.me.id ? 'Vous' : esc(p.name)}</b><span class="mut">${n ? n + (n > 1 ? ' appareils' : ' appareil') : 'Aucun'}</span></div>`; }).join('')}`);
+  },
+  async devices() {
+    sheet('Mes appareils', '<p class="mut" role="status">Chargement…</p>'); const d = await E2E.init(), l = await run(sb.rpc('my_devices')); if (!$('#sheet').open || $('#sheet h2')?.textContent !== 'Mes appareils') return;
+    sheet('Mes appareils', `<p>Chaque appareil garde sa propre clé, sans copie de secours. Un nouvel appareil ne peut pas lire les messages chiffrés avant son arrivée.</p>${l.map(x => `<div class="row"><span class="ib">${I('smartphone')}</span><span class="grow"><b>${esc(x.label)}</b><span class="s mut" style="display:block">${x.id === d.dev ? 'Cet appareil' : 'Vu ' + ago(x.seen_at).toLowerCase()}</span></span></div>`).join('')}${l.length > 1 ? '<button class="b alt" data-a="cutothers">Déconnecter les autres appareils</button><p class="s mut">À faire si vous avez perdu un téléphone. Cela peut prendre jusqu’à une heure.</p>' : ''}`);
+  },
   pz() {
     const p = S.pause; if (!p) return toast('La première pause arrive bientôt'); const n = p.friends.length;
     const head = `<div class="pz"><p class="pzq">${esc(p.question)}</p>${p.streak > 1 ? `<p class="s mut">${p.streak} pauses de suite. Continuez demain !</p>` : ''}`;
@@ -1170,6 +1222,7 @@ const A = {
   story: openStory, sprev: () => stepStory(-1), snext: () => stepStory(1), sclose: () => $('#story').close(), ssound() { const v = $('#story video'); if (v) { v.muted = !v.muted; toast(v.muted ? 'Son coupé' : 'Son activé'); } },
   police(v) { police = v; $('#sx').style.cssText = `background:${color};${face(v)}`; document.querySelectorAll('.fonts button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); },
   color(v) { color = v; $('#sx').style.background = v; document.querySelectorAll('.sw button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); },
+  async cutothers() { const d = await E2E.init(), l = await run(sb.rpc('my_devices')); const { error } = await sb.auth.signOut({ scope: 'others' }); if (error) throw error; for (const x of l) if (x.id !== d.dev) await run(sb.rpc('remove_device', { p_id: x.id })); E2E.st.clear(); toast('Autres appareils déconnectés'); sheets.devices(); },
   pzsend: () => answerPause(), pznopic() { if (pzPic) URL.revokeObjectURL(pzPic.url); pzPic = null; sheets.pz(); },
   pzpic() { fondInput.value = ''; fondInput.onchange = async () => { const f = fondInput.files[0]; if (!f) return; const u = URL.createObjectURL(f), i = new Image(); i.src = u; try { await i.decode(); const x = await toBlob(i, i.naturalWidth, i.naturalHeight, 1600); if (pzPic) URL.revokeObjectURL(pzPic.url); pzPic = { ...x, url: URL.createObjectURL(x.b) }; if ($('#sheet .pz')) sheets.pz(); } catch { toast('Cette photo ne peut pas être lue'); } finally { URL.revokeObjectURL(u); } }; fondInput.click(); },
   async pzlike(id) { const a = S.pause.answers.find(x => x.id === id), t = sb.from('pause_likes'), on = !a.liked; a.liked = on; a.likes += on ? 1 : -1; const b = $(`[data-a=pzlike][data-v="${id}"]`); if (b) { b.setAttribute('aria-pressed', on); b.lastChild.nodeType === 3 ? b.lastChild.data = a.likes || '' : b.append(a.likes || ''); } try { await run(on ? t.insert({ answer_id: id, user_id: S.me.id }) : t.delete().eq('answer_id', id).eq('user_id', S.me.id)); } catch (e) { if (e.code !== '23505') { loadPause(); throw e; } } },
@@ -1229,17 +1282,17 @@ const A = {
   async keepfile() { try { await navigator.share({ files: [kept] }); $('#sheet').close(); } catch (e) { if (e?.name !== 'AbortError') toast('Enregistrement impossible, réessayez'); } },
  copy: () => copy(`${location.origin}/?u=${S.me.handle}`, 'Lien d’invitation copié'),
   async doinstall() { const i = installer; installer = null; $('#sheet').close(); if (i) await i.prompt(); },
-  async logout() { if (queued().length && !confirm('Des messages attendent encore le réseau. Si vous vous déconnectez, ils seront perdus. Continuer ?')) return; [...ups.keys()].forEach(id => A.cancel(id)); await Promise.race([Promise.all([DB.clear('jobs'), DB.clear('files')]).catch(() => {}), nap(2000)]); await Promise.race([forgetPush(), nap(3000)]); await sb.auth.signOut({ scope: 'local' }); },
+  async logout() { if (queued().length && !confirm('Des messages attendent encore le réseau. Si vous vous déconnectez, ils seront perdus. Continuer ?')) return; [...ups.keys()].forEach(id => A.cancel(id)); await Promise.race([Promise.all([DB.clear('jobs'), DB.do('files', 'readwrite', o => { const q = o.openCursor(); q.onsuccess = () => { const c = q.result; if (!c) return; if (!String(c.key).startsWith('cle-')) c.delete(); c.continue(); }; return q; })]).catch(() => {}), nap(2000)]); await Promise.race([forgetPush(), nap(3000)]); await sb.auth.signOut({ scope: 'local' }); },
 };
 const REASONS = [['spam', 'Publicité ou spam'], ['harcelement', 'Harcèlement ou insultes'], ['violence', 'Violence ou menaces'], ['sexuel', 'Contenu sexuel non voulu'], ['mineur', 'Danger pour un mineur'], ['arnaque', 'Arnaque ou faux compte'], ['autre', 'Autre chose']];
 const F = {
-  async report() { const [k, id] = $('#rt').value.split('|'); await run(sb.rpc('report', { p_kind: k, p_target: id, p_reason: document.querySelector('[name=why]:checked').value, p_details: $('#rd').value })); $('#sheet').close(); toast('Signalement envoyé, merci'); },
+  async report() { const [k, id] = $('#rt').value.split('|'); await run(sb.rpc('report', { p_kind: k, p_target: id, p_reason: document.querySelector('[name=why]:checked').value, p_details: $('#rd').value, p_excerpt: (k === 'message' && msgOf(id)?.body) || null })); $('#sheet').close(); toast('Signalement envoyé, merci'); },
   verrou: () => LOCK.create(), verrouoff: () => LOCK.off(), verroumdp: () => LOCK.tryPass(),
   sendfiles() { if (!chosen || !still(chosen.to)) return $('#sheet').close(); if (chosen.to.k !== 'chat') { const cap = $('#cap').value.trim(), l = chosen.list.map((x, i) => prepare(x, i ? null : cap || null)); chosen = null; $('#sheet').close(); if (l[0].to.k === 'status' && S.tab !== 'status') A.tab('status'); return l.forEach(upload); } const cap = $('#cap').value.trim(), re = S.reply?.id || null, l = chosen.list.map((x, i) => prepare(x, i ? null : cap || null, i ? null : re)); chosen = null; S.reply = null; replyBar(); $('#sheet').close(); l.forEach(upload); log(); },
   story() { const v = $('#sx').value.trim(); if (!v) { toast('Écrivez quelques mots'); return $('#sx').focus(); } const id = crypto.randomUUID(), m = { id, to: { k: 'status', id: S.me.id }, body: v, bg: color, font: police }; wait.set(id, m); $('#sheet').close(); if (S.tab !== 'status') A.tab('status'); return publish(m); },
   async sreply() {
     const v = $('#sr').value.trim(), x = storyItems()[story.n]; if (!v || !x) return; const about = x.body ? `« ${x.body.length > 60 ? x.body.slice(0, 60) + '…' : x.body} »` : isVideo(x) ? '(vidéo)' : '(photo)';
-    const c = await run(sb.rpc('start_direct', { p_other: x.user_id })); await run(sb.from('messages').insert({ id: crypto.randomUUID(), conversation_id: c, sender_id: S.me.id, body: `Réponse à votre statut ${about}\n${v}` }));
+    const c = await run(sb.rpc('start_direct', { p_other: x.user_id })); await refresh(); const re = { id: crypto.randomUUID(), conversation_id: c, sender_id: S.me.id, reply_to: null, created_at: new Date().toISOString(), reactions: [], body: `Réponse à votre statut ${about}\n${v}` }; if (S.msgs.has(c)) merge(c, [re]); await deliver(re); if (re.failed) throw { code: '22023', message: 'Réponse non envoyée' };
     if ($('#sr')) { $('#sr').value = ''; $('#sr').blur(); } holdStory(false); toast('Réponse envoyée'); soonRefresh();
   },
   async savegroup() { const n = $('#gn2').value.trim(); if (!n) { toast('Donnez un nom au groupe'); return $('#gn2').focus(); } await run(sb.from('conversations').update({ name: n }).eq('id', S.chat).select('id').single()); draft = null; await refresh(); sheets.info(); toast('Groupe enregistré'); },
