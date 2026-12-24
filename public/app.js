@@ -105,7 +105,7 @@ const E2E = {
   state(c, fresh) { const o = this.st.get(c); if (!fresh && o && Date.now() - o.at < 3e5) return o.p; const p = this.init().then(() => run(sb.rpc('conv_crypto', { p_conversation: c }))).then(x => { this.note(x.devices, c); return x; }); this.st.set(c, { p, at: Date.now() }); p.catch(() => this.st.delete(c)); return p; },
   // Chiffre le texte d'un message. Renvoie null tant que la discussion n'est pas prête ; ensuite, plus jamais de texte en clair.
   async seal(m, fresh) {
-    const c = m.conversation_id, was = conv(c)?.ek; let d; try { d = await this.local(); } catch { if (was) throw { code: 'cle' }; return null; } const last = async ek => { const k = ek && await CLE.key(d, ek, c, this.ask); return k && { enc: await CLE.seal(k, m, m.body), ek }; };
+    const c = m.conversation_id, was = conv(c)?.ek; let d; try { d = await this.local(); } catch { if (was) throw { code: 'cle' }; return null; } const last = async ek => { const k = ek && await CLE.key(d, ek, c, this.ask); return k && { enc: await CLE.seal(k, m, m.body, m.fk && metaOf(m)), ek }; };
     for (let n = 0; n < 4; n++) {
       let x; try { if (!navigator.onLine) throw { message: 'fetch' }; x = await soon(this.state(c, fresh || n), 15e3); } catch (e) { if (!was) { if (!navigator.onLine) return null; throw e; } const o = isNet(e) && await last(was).catch(() => null); if (o) return o; throw e; }
       if (!x.ready && !x.ek) return null; if (x.ok) { const o = await last(x.ek).catch(() => null); if (o) return o; }
@@ -115,10 +115,12 @@ const E2E = {
     }
     throw { message: 'fetch' };
   },
+  // Un fichier doit-il partir chiffré ? Oui dès que la discussion l'est, ou peut l'être.
+  async can(c) { if (conv(c)?.ek) return true; if (!navigator.onLine) return false; const x = await soon(this.state(c), 9e3); return !!(x.ek || x.ready); },
   // Déchiffre sur place. Un message chiffré avant l'arrivée de cet appareil reste illisible.
   async open(l) {
-    for (const m of l) { if (!m.enc || m.deleted_at) continue; const id = m.id + m.ek; if (this.seen.has(id)) { m.body = this.seen.get(id); continue; }
-      try { const k = await CLE.key(await this.local(), m.ek, m.conversation_id, this.ask); if (!k) { m.locked = true; continue; } m.body = await CLE.open(k, m); if (this.seen.size > 3000) this.seen.clear(); this.seen.set(id, m.body); } catch { m.locked = true; } }
+    for (const m of l) { if (!m.enc || m.deleted_at) continue; const id = m.id + m.ek; const show = x => { m.body = x.t || null; if (x.f) Object.assign(m, { fk: x.f.k, file_name: x.f.n, file_type: x.f.y, file_size: x.f.z, file_w: x.f.w || null, file_h: x.f.h || null, file_ms: x.f.ms || null, file_wave: x.f.wv || null, tz: x.f.tz || 0 }); }; if (this.seen.has(id)) { show(this.seen.get(id)); continue; }
+      try { const k = await CLE.key(await this.local(), m.ek, m.conversation_id, this.ask); if (!k) { m.locked = true; continue; } const x = await CLE.open(k, m); show(x); if (this.seen.size > 3000) this.seen.clear(); this.seen.set(id, x); } catch { m.locked = true; } }
     return l;
   },
   // Prévient quand une personne connue apparaît avec un nouvel appareil.
@@ -156,7 +158,7 @@ navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.boite &&
 // Une session expirée ne peut pas être renouvelée sans réseau : on ouvre quand même la copie de l'appareil.
 setTimeout(() => { if (S.me) return; let uid; try { uid = JSON.parse(localStorage.getItem('sb-' + new URL(CONFIG.url).hostname.split('.')[0] + '-auth-token')).user.id; } catch {} if (uid) fromCache(uid); }, navigator.onLine ? 5000 : 0);
 
-function signedOut() { opening = null; E2E.reset(); mem.set('appareils', null); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('ck-', 'ck.'))).catch(() => {}); down = false; clearTimeout(dt); clearTimeout(kt); ['cache', 'msg-'].forEach(k => DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound(k, k + '\uffff'))).catch(() => {})); mem.set('contacts', null); mem.set('fonds', null); fondUrls.clear(); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('fond-', 'fond.'))).catch(() => {}); found = null; if (rec) stopRec(false); stopVoice(); ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); if (call) endCall(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
+function signedOut() { opening = null; E2E.reset(); mem.set('appareils', null); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('ck-', 'ck.'))).catch(() => {}); down = false; clearTimeout(dt); clearTimeout(kt); ['cache', 'msg-', 'clair-'].forEach(k => DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound(k, k + '\uffff'))).catch(() => {})); mem.set('contacts', null); mem.set('fonds', null); fondUrls.clear(); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('fond-', 'fond.'))).catch(() => {}); found = null; if (rec) stopRec(false); stopVoice(); ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); if (call) endCall(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
 // Lien d'invitation : https://…/?u=identifiant, gardé pendant la connexion.
 const store = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
 function invite() { if (store.get('pause')) { store.set('pause', null); loadPause().then(() => S.pause && sheets.pz()); } const m = store.get('ouvrir'); if (m) { store.set('ouvrir', null); if (store.get('repondre')) loadCalls(); if (conv(m)) return openChat(m); } const c = store.get('canal'); if (c) { store.set('canal', null); return A.chan(c); } const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
@@ -169,7 +171,7 @@ async function refresh() {
   try {
     if (!(await soon(sb.auth.getSession(), 15e3)).data.session) throw { message: 'fetch' };
     const [convs, mem] = await soon(Promise.all([run(sb.rpc('my_conversations')), all(() => sb.from('members').select('conversation_id,user_id,role,last_read_at,profiles(name,handle,avatar_url,about)').order('conversation_id').order('user_id'))]), 20e3);
-    const last = convs.filter(c => c.last_enc).map(c => ({ c, id: c.last_id, conversation_id: c.id, sender_id: c.last_sender, enc: c.last_enc, ek: c.last_ek })); await E2E.open(last); last.forEach(m => { m.c.last_body = m.body || null; m.c.last_locked = !!m.locked; });
+    const last = convs.filter(c => c.last_enc).map(c => ({ c, id: c.last_id, conversation_id: c.id, sender_id: c.last_sender, enc: c.last_enc, ek: c.last_ek })); await E2E.open(last); last.forEach(m => { m.c.last_body = m.body || null; m.c.last_locked = !!m.locked; if (m.fk) Object.assign(m.c, { last_file_type: m.file_type, last_file_name: m.file_name, last_file_wave: m.file_wave }); });
     if (S.me?.id !== who) return; setDown(false); const back = S.cached; S.cached = false; if (back) goLive();
     S.convs = convs; S.mem = new Map(); mem.forEach(m => { if (!S.mem.has(m.conversation_id)) S.mem.set(m.conversation_id, []); S.mem.get(m.conversation_id).push({ ...m.profiles, id: m.user_id, role: m.role, read: m.last_read_at }); });
     if (!S.ready) { S.ready = true; nudge(); }
@@ -183,9 +185,13 @@ const title = c => c.kind === 'group' ? c.name : other(c.id)?.name || 'Compte su
 const pic = (c, cls) => c.kind === 'group' ? av(c.name, c.avatar_url, c.id, cls) : av(title(c), other(c.id)?.avatar_url, other(c.id)?.id || c.id, cls);
 const contacts = () => { const m = new Map(); S.mem.forEach(l => l.forEach(p => p.id !== S.me.id && m.set(p.id, p))); return [...m.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr')); };
 const FILE = ['file_path', 'file_name', 'file_type', 'file_size', 'file_w', 'file_h', 'file_r2', 'file_ms', 'file_wave'];
+// Ce que le serveur voit d'un fichier chiffré : ni son nom, ni son type. Le reste voyage dans le message chiffré.
+const metaOf = m => ({ k: m.fk, n: m.file_name, y: m.file_type, z: m.file_size, w: m.file_w || undefined, h: m.file_h || undefined, ms: m.file_ms || undefined, wv: m.file_wave || undefined, tz: m.tz || undefined });
+const wireOf = m => !m.file_path ? {} : m.fk ? { file_path: m.file_path, file_name: 'fichier', file_type: 'application/octet-stream', file_size: CLE.csize(m.file_size), file_w: null, file_h: null, file_r2: true, file_ms: null, file_wave: null } : Object.fromEntries(FILE.map(k => [k, m[k]]));
+const wsize = m => m.fk ? CLE.csize(m.file_size) : m.file_size;
 const MSG = 'id,conversation_id,sender_id,body,' + FILE.join() + ',enc,ek,reply_to,created_at,deleted_at,reactions(user_id,emoji)';
 function merge(cid, list) {
-  const m = new Map((S.msgs.get(cid) || []).map(x => [x.id, x])); list.forEach(x => { const o = m.get(x.id); if (x.locked && o?.body) { x.body = o.body; x.locked = false; } m.set(x.id, x); });
+  const m = new Map((S.msgs.get(cid) || []).map(x => [x.id, x])); list.forEach(x => { const o = m.get(x.id); if (x.locked && !x.deleted_at && (o?.body || o?.fk)) { FILE.concat('body', 'fk', 'tz').forEach(k => { x[k] = o[k]; }); x.locked = false; } m.set(x.id, x); });
   S.msgs.set(cid, [...m.values()].sort((a, b) => new Date(a.created_at) - new Date(b.created_at)));
 }
 async function load(cid, older) {
@@ -203,7 +209,7 @@ const quotes = new Map();
 // Texte des messages cités qui ne sont pas encore chargés à l'écran.
 async function cited(cid, l) {
   const known = new Set((S.msgs.get(cid) || []).map(m => m.id)), miss = [...new Set(l.map(m => m.reply_to).filter(r => r && !known.has(r) && !quotes.has(r)))];
-  if (miss.length) (await E2E.open(await run(sb.from('messages').select('id,conversation_id,sender_id,body,enc,ek,deleted_at,file_type,file_name').in('id', miss)))).forEach(m => quotes.set(m.id, m));
+  if (miss.length) (await E2E.open(await run(sb.from('messages').select('id,conversation_id,sender_id,body,enc,ek,deleted_at,file_type,file_name,file_wave').in('id', miss)))).forEach(m => quotes.set(m.id, m));
 }
 async function readNow() {
   const c = conv(S.chat); if (!c || S.tab !== 'chats' || document.hidden) return;
@@ -328,15 +334,15 @@ function log(keep) {
   const who = new Map(people(c.id).map(p => [p.id, p])), reads = people(c.id).filter(p => p.id !== S.me.id).map(p => new Date(p.read));
   const nameOf = id => id === S.me.id ? 'Vous' : who.get(id)?.name || 'Ancien membre';
   let day = '', prev = null;
-  swap(o, (S.more.get(c.id) ? '<button class="b alt sm" style="align-self:center" data-a="older">Messages précédents</button>' : c.ek ? `<button class="day lk" data-a="crypt">${I('lock')}Messages écrits chiffrés de bout en bout</button>` : '') + (l.length ? '' : '<div class="day">Aucun message pour le moment</div>') + l.map(m => {
+  swap(o, (S.more.get(c.id) ? '<button class="b alt sm" style="align-self:center" data-a="older">Messages précédents</button>' : c.ek ? `<button class="day lk" data-a="crypt">${I('lock')}Messages et fichiers chiffrés de bout en bout</button>` : '') + (l.length ? '' : '<div class="day">Aucun message pour le moment</div>') + l.map(m => {
     const mine = m.sender_id === S.me.id, d = dayName(m.created_at), nd = d !== day, first = nd || prev !== m.sender_id; day = d; prev = m.sender_id;
     const q = m.reply_to && (l.find(x => x.id === m.reply_to) || quotes.get(m.reply_to)), rs = Object.entries((m.reactions || []).reduce((a, r) => (a[r.emoji] = (a[r.emoji] || 0) + 1, a), {}));
     const seen = reads.length && reads.every(r => r >= new Date(m.created_at)), st = !mine || m.deleted_at ? '' : m.failed ? '' : m.pending ? (m.job && !m.sent ? '' : m.queued ? `<span class="wt">${I('clock')}En attente</span>${m.file_path ? '' : `<button data-a="unsend" data-v="${m.id}">Annuler</button>`}` : 'Envoi…') : `<span class="${seen ? 'read' : ''}" role="img" aria-label="${seen ? 'Lu' : 'Envoyé'}">${I(seen ? 'check-check' : 'check')}</span>`;
     return (nd ? `<div class="day">${d}</div>` : '') + `<div class="m ${mine ? 'me' : ''} ${first ? 'first' : ''} ${rs.length ? 'r' : ''} ${pictured(m) ? 'pic2' : ''}" data-m="${m.id}">${c.kind === 'group' && !mine && first ? `<div class="name">${esc(nameOf(m.sender_id))}</div>` : ''}
-      ${m.deleted_at ? `<i class="mut">${deleted}</i>` : `${m.reply_to ? `<button class="q" data-a="jump" data-v="${m.reply_to}" aria-label="Voir le message cité"><b>${esc(q ? nameOf(q.sender_id) : '')}</b><span class="cut" style="display:block">${esc(q ? brief(q) : 'Message')}</span></button>` : ''}${m.file_path ? media(m) : ''}${m.body ? `<span class="tx ${jumbo(m.body) ? 'jumbo' : ''}">${linkify(m.body)}</span>` : m.locked ? `<i class="mut lk">${I('lock')}Message chiffré, illisible sur cet appareil</i>` : ''}`}
+      ${m.deleted_at ? `<i class="mut">${deleted}</i>` : `${m.reply_to ? `<button class="q" data-a="jump" data-v="${m.reply_to}" aria-label="Voir le message cité"><b>${esc(q ? nameOf(q.sender_id) : '')}</b><span class="cut" style="display:block">${esc(q ? brief(q) : 'Message')}</span></button>` : ''}${m.file_path && !m.locked ? media(m) : ''}${m.body ? `<span class="tx ${jumbo(m.body) ? 'jumbo' : ''}">${linkify(m.body)}</span>` : m.locked ? `<i class="mut lk">${I('lock')}Message chiffré, illisible sur cet appareil</i>` : ''}`}
       <div class="h">${m.failed ? `<button class="miss" data-a="resend" data-v="${m.id}">Non envoyé, réessayer</button>` : hm(m.created_at) + ' ' + st}${m.deleted_at || m.pending || m.failed ? '' : `<button class="act rep" data-a="reply" data-v="${m.id}" aria-label="Répondre à ce message" title="Répondre">${I('reply')}</button><button class="act" data-a="act" data-v="${m.id}" aria-label="Actions sur le message">${I('smile')}</button>`}</div>${rs.length ? `<span class="re">${rs.map(([e, n]) => esc(e) + (n > 1 ? ' ' + n : '')).join(' ')}</span>` : ''}</div>`;
   }).join(''));
-  sign(l.flatMap(m => m.file_path && pictured(m) && shown(m) ? [[shown(m), m.file_r2]] : m.file_wave ? [[m.file_path, m.file_r2]] : []));
+  sign(l.flatMap(m => m.file_path && pictured(m) && shown(m) ? m.locked ? [] : [[shown(m), m.file_r2, m]] : m.file_wave ? [[m.file_path, m.file_r2, m]] : []));
   if (vox.id) paintVoice();
   o.scrollTop = keep && !atEnd ? top : atEnd || !keep ? o.scrollHeight : top;
 }
@@ -351,7 +357,7 @@ async function openChat(id) {
 async function deliver(m) {
   m.pending = true; m.failed = false; if (S.chat === m.conversation_id) log();
   // Le texte part chiffré dès que la discussion l'est. S'il ne peut pas l'être maintenant, il attend ici, jamais en clair.
-  const make = async fresh => { if (m.body) m.sealed = await E2E.seal(m, fresh); return { id: m.id, conversation_id: m.conversation_id, sender_id: m.sender_id, body: m.sealed ? null : m.body, enc: m.sealed?.enc || null, ek: m.sealed?.ek || null, reply_to: m.reply_to, ...(m.file_path ? Object.fromEntries(FILE.map(k => [k, m[k]])) : {}) }; };
+  const make = async fresh => { if (m.body || m.fk) m.sealed = await E2E.seal(m, fresh); if (m.fk && !m.sealed) throw { code: 'cle' }; return { id: m.id, conversation_id: m.conversation_id, sender_id: m.sender_id, body: m.sealed ? null : m.body, enc: m.sealed?.enc || null, ek: m.sealed?.ek || null, reply_to: m.reply_to, ...wireOf(m) }; };
   const box = (row, wait) => { if (!m.file_path && !m.gone) DB.put('files', { id: 'msg-' + m.id, me: m.sender_id, at: m.created_at, token: bearer, key: CONFIG.key, text: m.body, wait, row: row || { id: m.id, conversation_id: m.conversation_id, sender_id: m.sender_id, reply_to: m.reply_to } }).catch(() => {}); };
   let row = null, bad = null; box(null, true); try { row = await make(); box(row, false); } catch (e) { bad = e; }
   if (m.gone) return; if (bad) { if (isNet(bad)) return hold(m); m.queued = m.pending = false; m.failed = true; dropBox(m.id); if (S.chat === m.conversation_id) log(); return toast('Message non chiffré, donc non envoyé'); }
@@ -387,18 +393,45 @@ const brief = m => m.body || (m.locked ? 'Message chiffré' : '') || (!m.file_ty
 const urls = new Map(), ups = new Map();
 // iPhone : une application web n'écrit pas directement dans Photos ou Fichiers. On prépare le fichier, puis le menu d'Apple l'enregistre.
 let kept = null;
-async function keepFile(m) {
-  const pic = /^image\//.test(m.file_type), vid = isVideo(m), stop = new AbortController(); kept = null;
-  sheet('Enregistrer', `<div class="kf" data-id="${m.id}"><p class="cut"><b>${esc(m.file_name)}</b> <span class="mut">${size(m.file_size)}</span></p><div class="track" id="kfb"><i style="width:0"></i></div><button class="b" data-a="keepfile" disabled>Préparation…</button><p class="s mut">${pic || vid ? `Choisissez ensuite « Enregistrer ${pic ? 'l’image' : 'la vidéo'} » pour la retrouver dans Photos.` : 'Choisissez ensuite « Enregistrer dans Fichiers ».'}</p></div>`);
-  const here = () => !!$(`#sheet .kf[data-id="${m.id}"]`) && $('#sheet').open; $('#sheet').addEventListener('close', () => stop.abort(), { once: true });
+const viewBar = m => `<div class="vb"><span class="grow cut">${esc(S.tab === 'channels' ? chanOf(S.chan)?.name : m.sender_id === S.me.id ? 'Vous' : people(S.chat).find(p => p.id === m.sender_id)?.name || 'Ancien membre')}</span>${ib('download', 'download', 'Enregistrer', m.id)}${ib('x', 'unview', 'Fermer')}</div>`;
+// Vidéo chiffrée : courte, on la déchiffre entière ; longue, le service en arrière-plan la déchiffre au fil de la lecture.
+async function watch(m, whole) {
+  const v = $('#view'), stop = new AbortController(), here = () => v.open && v.dataset.id === m.id && !stop.signal.aborted; v.addEventListener('close', () => { stop.abort(); DB.del('files', 'clair-' + m.id).catch(() => {}); }, { once: true });
+  v.innerHTML = viewBar(m) + '<p class="txt" role="status" id="vload">Préparation de la vidéo…</p>'; if (!v.open) v.showModal();
+  const play = (src, bad) => { $('#vload')?.remove(); const o = Object.assign(document.createElement('video'), { controls: true, autoplay: true, playsInline: true }); o.onerror = bad; o.src = src; v.append(o); };
   try {
+    if (!whole && m.file_size > 3e7 && navigator.serviceWorker?.controller) {
+      await DB.put('files', { id: 'clair-' + m.id, url: (await r2('get', { paths: [m.file_path] })).urls[m.file_path], key: m.fk, size: m.file_size, type: m.file_type }); if (here()) play('/clair/' + m.id, () => { if (here()) { v.querySelector('video')?.remove(); watch(m, true); } }); return;
+    }
+    const b = await clearBlob(m, false, p => { if ($('#vload') && here()) $('#vload').textContent = `Préparation de la vidéo, ${Math.round(p * 100)} %`; }, stop.signal); if (!here()) return; local(m.file_path, b); play(urls.get(m.file_path).url, () => toast('Cette vidéo ne se lit pas ici, enregistrez-la'));
+  } catch (e) { if (here() && e?.name !== 'AbortError') { v.close(); toast('Vidéo indisponible, vérifiez votre réseau'); } }
+}
+async function keepFile(m) {
+  const share = apple && !!navigator.canShare, pic = /^image\//.test(m.file_type), vid = isVideo(m), stop = new AbortController(); kept = null;
+  sheet('Enregistrer', `<div class="kf" data-id="${m.id}"><p class="cut"><b>${esc(m.file_name)}</b> <span class="mut">${size(m.file_size)}</span></p><div class="track" id="kfb"><i style="width:0"></i></div><button class="b" data-a="keepfile" disabled>Préparation…</button><p class="s mut">${!share ? 'Le fichier est déchiffré sur cet appareil.' : pic || vid ? `Choisissez ensuite « Enregistrer ${pic ? 'l’image' : 'la vidéo'} » pour la retrouver dans Photos.` : 'Choisissez ensuite « Enregistrer dans Fichiers ».'}</p></div>`);
+  const here = () => !!$(`#sheet .kf[data-id="${m.id}"]`) && $('#sheet').open; $('#sheet').addEventListener('close', () => stop.abort(), { once: true });
+  const bar = p => { if (here()) $('#kfb i').style.width = Math.min(100, p * 100) + '%'; };
+  try {
+    if (m.fk) { const b = await clearBlob(m, false, bar, stop.signal); if (!here()) return; if (!share) { const a = document.createElement('a'), u = URL.createObjectURL(b); a.href = u; a.download = m.file_name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 6e4); $('#sheet').close(); return toast('Enregistrement dans Téléchargements'); } return ready([b]); }
     const u = m.file_r2 ? (await r2('get', { paths: [m.file_path] })).urls[m.file_path] : (await run(box.createSignedUrl(m.file_path, 300))).signedUrl, r = await fetch(u, { signal: stop.signal }); if (!r.ok) throw { message: 'fetch' };
-    const parts = [], rd = r.body.getReader(); let n = 0; for (let x; !(x = await rd.read()).done;) { parts.push(x.value); n += x.value.length; if (here()) $('#kfb i').style.width = Math.min(100, n / m.file_size * 100) + '%'; }
+    const parts = [], rd = r.body.getReader(); let n = 0; for (let x; !(x = await rd.read()).done;) { parts.push(x.value); n += x.value.length; bar(n / m.file_size); }
+    ready(parts);
+  } catch (e) { if (e?.name !== 'AbortError' && here()) { $('#sheet').close(); toast(explain(e)); } }
+  function ready(parts) {
     if (!here()) return; kept = new File(parts, m.file_name, { type: m.file_type || 'application/octet-stream' }); if (!navigator.canShare({ files: [kept] })) kept = new File(parts, m.file_name, { type: 'application/octet-stream' });
     const b = $('#sheet .kf .b'); b.disabled = false; b.textContent = 'Enregistrer sur l’iPhone';
-  } catch (e) { if (e?.name !== 'AbortError' && here()) { $('#sheet').close(); toast(explain(e)); } }
+  }
 }
+// Télécharge et déchiffre un fichier, ou l'aperçu d'une vidéo.
+async function clearBlob(m, thumb, seen, signal) {
+  const path = m.file_path + (thumb ? '.jpg' : ''), u = (await r2('get', { paths: [path] })).urls[path]; if (!u) throw { message: 'fetch' };
+  const r = await fetch(u, { signal }); if (!r.ok) throw { message: 'fetch' }; return CLE.fread(m.fk, r, thumb ? m.tz : m.file_size, thumb ? 'image/jpeg' : m.file_type, thumb, seen);
+}
+let clearing = Promise.resolve();
 async function sign(items) {
+  const shut = items.filter(([p, , m]) => m?.fk && !(urls.get(p)?.exp > Date.now())); items = items.filter(([, , m]) => !m?.fk);
+  // Fichiers chiffrés : quatre à la fois, puis on rafraîchit l'écran.
+  if (shut.length) { shut.forEach(([p]) => urls.set(p, { exp: Infinity })); clearing = clearing.then(async () => { const q = [...shut]; await Promise.all([0, 1, 2, 3].map(async () => { for (let x; (x = q.shift());) { const [p, , m] = x; try { local(p, await clearBlob(m, p !== m.file_path)); log(true); } catch { urls.set(p, { exp: Date.now() + 2e4 }); } } })); }); if (!items.length) return clearing; }
   const now = Date.now(), need = items.filter(([p]) => !(urls.get(p)?.exp > now)); if (!need.length) return;
   need.forEach(([p]) => urls.set(p, { exp: now + 15e3 }));
   const put = (p, url) => urls.set(p, { url, exp: now + (url ? TTL - 600 : 60) * 1e3 }), a = [...new Set(need.filter(x => x[1]).map(x => x[0]))], b = [...new Set(need.filter(x => !x[1]).map(x => x[0]))];
@@ -426,7 +459,10 @@ async function r2(action, body) {
 }
 // Envoi par morceaux de 8 Mo : une coupure ne fait perdre que les morceaux en cours, la pause garde le reste.
 function sender(m, x, on, seed = {}) {
-  const path = m.file_path, total = x.blob.size; let turn = 0, live = new Map(), up = seed.up || null, tags = seed.tags || [], urls2 = {}, thumbed = !x.thumb || !!seed.thumbed, opened = !!seed.up;
+  const path = m.file_path, fk = m.fk, total = wsize(m), type = fk ? 'application/octet-stream' : m.file_type; let turn = 0, live = new Map(), up = seed.up || null, tags = seed.tags || [], urls2 = {}, thumbed = !x.thumb || !!seed.thumbed, opened = !!seed.up;
+  // Morceaux déjà chiffrés, gardés seulement quand le téléphone doit pouvoir finir l'envoi sans l'application.
+  const kept = new Map(), cut = (a, b) => { if (!fk) return x.blob.slice(a, b); if (kept.has(a)) return kept.get(a); const p = CLE.fseal(fk, x.blob, a, b); if (canBg() && total > PIECE && total <= 5e8) { kept.set(a, p); p.catch(() => kept.delete(a)); } return p; }; m.cut = cut;
+  const thumb = () => fk ? CLE.fseal(fk, x.thumb, 0, undefined, true) : x.thumb;
   const save = () => on.save?.({ up, tags: [...tags], thumbed });
   const sent = () => { let n = 0; tags.forEach((t, i) => { if (t && up) n += Math.min(up.part, total - i * up.part); }); live.forEach(v => { n += v; }); on.progress(Math.min(99.9, n / total * 100)); };
   const put = (url, blob, type, count = true) => new Promise((ok, no) => {
@@ -443,18 +479,18 @@ function sender(m, x, on, seed = {}) {
       await nap(Math.min(15e3, 700 * 2 ** k)); while (!navigator.onLine && me === turn) await nap(1000);
     }
   }
-  const start = () => r2('start', { path, size: total, type: m.file_type, thumb: thumbed ? undefined : x.thumb.size, uploadId: up?.uploadId });
+  const start = () => r2('start', { path, size: total, type, thumb: thumbed ? undefined : fk ? CLE.csize(x.thumb.size) : x.thumb.size, uploadId: up?.uploadId });
   async function go(me) {
     const first = await retry(me, async () => { const d = await start(); opened = true; return d; }); if (me !== turn) { if (first.uploadId && !up) up = first; throw { stop: true }; }
     if (!up && first.uploadId) up = first; save();
-    if (!thumbed) await retry(me, async () => { await put((await start()).thumb, x.thumb, 'image/jpeg', false); thumbed = true; save(); });
-    if (!up) { let url = first.url; return retry(me, async () => { const u = url || (await start()).url; url = null; await put(u, x.blob, m.file_type); }); }
+    if (!thumbed) await retry(me, async () => { const b = await thumb(); await put((await start()).thumb, b, 'image/jpeg', false); thumbed = true; save(); });
+    if (!up) { let url = first.url; const b = fk ? await cut(0, total) : x.blob; return retry(me, async () => { const u = url || (await start()).url; url = null; await put(u, b, type); }); }
     const n = Math.ceil(total / up.part), busy = new Set();
     let ask = null; // une seule demande d'adresses à la fois
     const url = async i => { while (!urls2[i]) { ask ||= r2('parts', { path, uploadId: up.uploadId, from: i }).then(d => d.urls.forEach((u, k) => { urls2[i + k] = u; })).finally(() => { ask = null; }); await ask; } return urls2[i]; };
     const work = async () => { for (let i = 0; i < n; i++) { if (tags[i] || busy.has(i)) continue; busy.add(i);
-      const t = await retry(me, async () => { const u = await url(i); try { return await put(u, x.blob.slice(i * up.part, Math.min(total, (i + 1) * up.part))); } catch (e) { if (e.status) delete urls2[i]; throw e; } });
-      if (!t) throw { code: '22023', message: 'Le stockage refuse l’envoi, prévenez l’administrateur' }; tags[i] = t; sent(); save(); } };
+      const t = await retry(me, async () => { const u = await url(i); try { return await put(u, await cut(i * up.part, Math.min(total, (i + 1) * up.part))); } catch (e) { if (e.status) delete urls2[i]; throw e; } });
+      if (!t) throw { code: '22023', message: 'Le stockage refuse l’envoi, prévenez l’administrateur' }; tags[i] = t; kept.delete(i * up.part); sent(); save(); } };
     await Promise.all([work(), work(), work()]);
     await retry(me, () => r2('complete', { path, uploadId: up.uploadId, etags: tags }));
   }
@@ -525,23 +561,23 @@ const DB = {
   put(s, v) { return this.do(s, 'readwrite', o => o.put(v)); }, get(s, k) { return this.do(s, 'readonly', o => o.get(k)); }, all(s) { return this.do(s, 'readonly', o => o.getAll()); }, del(s, k) { return this.do(s, 'readwrite', o => o.delete(k)); }, clear(s) { return this.do(s, 'readwrite', o => o.clear()); },
 };
 const PIECE = 8 * 1024 * 1024;
-const jobOf = m => ({ id: m.id, me: S.me?.id, to: m.to, at: m.created_at, text: m.body || null, row: { id: m.id, body: m.sealed ? null : m.body || null, enc: m.sealed?.enc || null, ek: m.sealed?.ek || null, reply_to: m.reply_to || null, ...Object.fromEntries(FILE.map(k => [k, m[k]])) }, st: m.st || {}, ticket: m.plan?.ticket || null, bg: !!m.bg });
-const keepJob = (m, st) => { m.st = st; if (st.up && canBg() && !m.plan && m.file_size > PIECE) plan(m); DB.get('jobs', m.id).then(j => j && DB.put('jobs', jobOf(m))).catch(() => {}); };
+const jobOf = m => ({ id: m.id, me: S.me?.id, to: m.to, at: m.created_at, text: m.body || null, row: { id: m.id, body: m.sealed ? null : m.body || null, enc: m.sealed?.enc || null, ek: m.sealed?.ek || null, reply_to: m.reply_to || null, ...(m.to.k === 'chat' ? wireOf(m) : Object.fromEntries(FILE.map(k => [k, m[k]]))) }, meta: { ...Object.fromEntries(FILE.map(k => [k, m[k]])), fk: m.fk || null }, st: m.st || {}, ticket: m.plan?.ticket || null, bg: !!m.bg });
+const keepJob = (m, st) => { m.st = st; if (st.up && canBg() && !m.plan && wsize(m) > PIECE) plan(m); DB.get('jobs', m.id).then(j => j && DB.put('jobs', jobOf(m))).catch(() => {}); };
 const dropJob = id => { DB.del('jobs', id).catch(() => {}); DB.del('files', id).catch(() => {}); };
 // Android (Chrome) sait terminer un envoi sans l'application : on lui passe les morceaux restants quand on quitte Break.
 const canBg = () => 'BackgroundFetchManager' in window && !!navigator.serviceWorker?.controller && matchMedia('(hover:none)').matches;
 const plan = m => { m.plan = {}; r2('plan', { path: m.file_path, uploadId: m.st.up.uploadId }).then(d => { m.plan = d; keepJob(m, m.st); }).catch(() => { m.plan = null; }); };
 async function handOff(m) {
-  const st = m.job.state(), x = m.blob; if (m.bg || !m.pending || !st.up || !st.thumbed || !m.plan?.urls) return false; const n = Math.ceil(x.size / PIECE), left = []; for (let i = 0; i < n; i++) if (!st.tags[i]) left.push(i); if (!left.length) return false;
-  if (m.body && m.to.k === 'chat' && !m.sealed) { try { m.sealed = await E2E.seal(m); } catch { return false; } if (!m.pending || m.bg) return false; }
+  const st = m.job.state(), total = wsize(m); if (m.fk && total > 5e8) return false; if (m.bg || !m.pending || !st.up || !st.thumbed || !m.plan?.urls) return false; const n = Math.ceil(total / PIECE), left = []; for (let i = 0; i < n; i++) if (!st.tags[i]) left.push(i); if (!left.length) return false;
+  if ((m.body || m.fk) && m.to.k === 'chat' && !m.sealed) { try { m.sealed = await E2E.seal(m); if (m.fk && !m.sealed) return false; } catch { return false; } if (!m.pending || m.bg) return false; }
   m.job.stop(); m.bg = true; m.st = st;
   try {
-    await DB.put('jobs', jobOf(m)); const reg = await navigator.serviceWorker.ready;
-    const f = await reg.backgroundFetch.fetch('envoi-' + m.id, left.map(i => new Request(m.plan.urls[i].replace(/^https:\/\/[^/]+\/[^/]+\//, '/envoi/'), { method: 'PUT', body: x.slice(i * PIECE, Math.min(x.size, (i + 1) * PIECE)) })), { title: isVideo(m) ? 'Envoi d’une vidéo' : /^image/.test(m.file_type) ? 'Envoi d’une photo' : 'Envoi d’un fichier', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }], uploadTotal: left.reduce((t, i) => t + Math.min(PIECE, x.size - i * PIECE), 0) });
+    await DB.put('jobs', jobOf(m)); const reg = await navigator.serviceWorker.ready, bits = await Promise.all(left.map(i => m.cut(i * PIECE, Math.min(total, (i + 1) * PIECE))));
+    const f = await reg.backgroundFetch.fetch('envoi-' + m.id, left.map((i, k) => new Request(m.plan.urls[i].replace(/^https:\/\/[^/]+\/[^/]+\//, '/envoi/'), { method: 'PUT', body: bits[k] })), { title: isVideo(m) ? 'Envoi d’une vidéo' : /^image/.test(m.file_type) ? 'Envoi d’une photo' : 'Envoi d’un fichier', icons: [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }], uploadTotal: left.reduce((t, i) => t + Math.min(PIECE, total - i * PIECE), 0) });
     follow(m, f); repaint(m); return true;
   } catch { m.bg = false; if (ups.has(m.id)) upload(m); return false; }
 }
-function follow(m, f) { const base = m.file_size - f.uploadTotal; f.onprogress = () => { m.p = Math.min(99.9, (base + f.uploaded) / m.file_size * 100); bar(m); }; m.fetch = f; m.p = Math.max(m.p || 0, (base + f.uploaded) / m.file_size * 100); }
+function follow(m, f) { const all = wsize(m), base = all - f.uploadTotal; f.onprogress = () => { m.p = Math.min(99.9, (base + f.uploaded) / all * 100); bar(m); }; m.fetch = f; m.p = Math.max(m.p || 0, (base + f.uploaded) / all * 100); }
 // Le service en arrière-plan prévient quand il a terminé, ou qu'il faut reprendre ici.
 async function bgDone(id, ok) {
   const m = ups.get(id) || wait.get(id); if (!m) { if (ok) { catchUp(); } return; } m.bg = false; m.fetch = null; if (!ok) { const j = await DB.get('jobs', id).catch(() => null); if (j?.st) m.job = m.remake(j.st); return document.hidden ? void (m.failed = true) : upload(m); }
@@ -553,7 +589,7 @@ async function restoreJobs() {
   let l; try { l = await DB.all('jobs'); } catch { return; } const reg = canBg() ? await navigator.serviceWorker.ready : null;
   for (const j of l) {
     if (j.me !== S.me?.id || ups.has(j.id) || wait.has(j.id)) continue; if (Date.now() - new Date(j.at) > 6 * 864e5) { dropJob(j.id); continue; } const f = await DB.get('files', j.id).catch(() => null); if (!f?.blob) { dropJob(j.id); continue; }
-    if (j.to.k === 'chat' && !conv(j.to.id)) { dropJob(j.id); continue; } const w = j.row, m = prepare({ name: w.file_name, type: w.file_type, blob: f.blob, thumb: f.thumb, w: w.file_w, h: w.file_h, ms: w.file_ms, wave: w.file_wave }, j.text ?? w.body, w.reply_to, j, j.st || {}); m.st = j.st; if (j.st?.up) m.p = Math.min(99, j.st.tags.filter(Boolean).length * PIECE / w.file_size * 100);
+    if (j.to.k === 'chat' && !conv(j.to.id)) { dropJob(j.id); continue; } const w = { ...j.row, ...j.meta }, m = prepare({ name: w.file_name, type: w.file_type, fk: w.fk, blob: f.blob, thumb: f.thumb, w: w.file_w, h: w.file_h, ms: w.file_ms, wave: w.file_wave }, j.text ?? w.body, w.reply_to, j, j.st || {}); m.st = j.st; if (j.st?.up) m.p = Math.min(99, j.st.tags.filter(Boolean).length * PIECE / w.file_size * 100);
     const b = j.bg && await reg?.backgroundFetch.get('envoi-' + j.id).catch(() => null); if (b && !b.result) { m.bg = m.pending = true; ups.set(m.id, m); follow(m, b); repaint(m); } else upload(m);
   }
 }
@@ -564,8 +600,8 @@ document.addEventListener('visibilitychange', async () => {
 });
 navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.envoi) bgDone(e.data.envoi, e.data.ok); });
 function prepare(x, body, reply, old, seed) {
-  const id = old?.id || crypto.randomUUID(), ext = x.name.match(/\.([a-z0-9]{1,8})$/i)?.[1].toLowerCase(), to = old?.to || chosen.to, path = old?.row.file_path || `${to.id}/${S.me.id}/${id}${ext ? '.' + ext : ''}`;
-  const m = { id, to, conversation_id: to.k === 'chat' ? to.id : undefined, sender_id: S.me.id, body, reply_to: reply, created_at: old?.at || new Date().toISOString(), reactions: [], file_path: path, file_name: shortName(x.name), file_type: x.type, file_size: x.blob.size, file_w: x.w || null, file_h: x.h || null, file_r2: true, file_ms: x.ms || null, file_wave: x.wave || null, p: 0 };
+  const id = old?.id || crypto.randomUUID(), ext = x.fk ? 'bin' : x.name.match(/\.([a-z0-9]{1,8})$/i)?.[1].toLowerCase(), to = old?.to || chosen.to, path = old?.row.file_path || `${to.id}/${S.me.id}/${id}${ext ? '.' + ext : ''}`;
+  const m = { id, to, conversation_id: to.k === 'chat' ? to.id : undefined, sender_id: S.me.id, body, reply_to: reply, created_at: old?.at || new Date().toISOString(), reactions: [], file_path: path, file_name: shortName(x.name), file_type: x.type, file_size: x.blob.size, file_w: x.w || null, file_h: x.h || null, file_r2: true, file_ms: x.ms || null, file_wave: x.wave || null, fk: x.fk || undefined, tz: x.thumb?.size || 0, p: 0 };
   local(path, x.blob); if (x.thumb) local(path + '.jpg', x.thumb);
   m.blob = x.blob; const events = {
     progress: p => { m.p = p; bar(m); },
@@ -794,7 +830,7 @@ async function toWav(blob) {
 }
 async function sendVoice(me, blob, ms) {
   if (!blob.size) return toast('Rien n’a été enregistré'); let name = 'Message vocal.m4a'; if (blob.type !== 'audio/mp4') try { blob = await toWav(blob); name = 'Message vocal.wav'; } catch { return toast('Enregistrement illisible, réessayez'); }
-  chosen = { to: me.to, list: [] }; const m = prepare({ name, type: blob.type, blob, ms: Math.max(1, Math.round(ms)), wave: waveOf(me.levels) }, null, me.reply); chosen = null; if (S.reply?.id === me.reply) { S.reply = null; replyBar(); } upload(m); if (S.chat === m.conversation_id) log();
+  const safe = me.to.k === 'chat' && await E2E.can(me.to.id).catch(() => !!conv(me.to.id)?.ek); chosen = { to: me.to, list: [] }; const m = prepare({ name, type: blob.type, blob, fk: safe ? CLE.fkey() : undefined, ms: Math.max(1, Math.round(ms)), wave: waveOf(me.levels) }, null, me.reply); chosen = null; if (S.reply?.id === me.reply) { S.reply = null; replyBar(); } upload(m); if (S.chat === m.conversation_id) log();
 }
 // Un seul lecteur pour toute l'application : la lecture continue quand la discussion se redessine.
 const vox = { a: new Audio(), id: null, rate: 1 }; vox.a.preload = 'auto';
@@ -807,7 +843,7 @@ function paintVoice() {
   });
 }
 function playVoice(id, at) {
-  const m = msgOf(id), u = m && urls.get(m.file_path)?.url; if (!m) return; if (!u) { sign([[m.file_path, m.file_r2]]); return toast('Un instant, puis réessayez'); }
+  const m = msgOf(id), u = m && urls.get(m.file_path)?.url; if (!m) return; if (!u) { sign([[m.file_path, m.file_r2, m]]); return toast('Un instant, puis réessayez'); }
   if (vox.id === id && at == null) return vox.a.paused ? vox.a.play().catch(voiceErr) : vox.a.pause();
   if (vox.id !== id) { vox.a.src = u; vox.id = id; } if (at != null) { const go = () => { try { vox.a.currentTime = at; } catch {} }; vox.a.readyState ? go() : vox.a.addEventListener('loadedmetadata', go, { once: true }); } vox.a.playbackRate = vox.rate; vox.a.play().then(() => { vox.a.playbackRate = vox.rate; }).catch(voiceErr);
 }
@@ -1153,7 +1189,7 @@ const sheets = {
   async crypt() {
     const c = conv(S.chat); if (!c) return; sheet('Chiffrement', '<p class="mut" role="status">Chargement…</p>'); const x = await E2E.state(c.id, true).catch(() => null), on = () => $('#sheet').open && $('#sheet h2')?.textContent === 'Chiffrement'; if (!on()) return;
     const wait = x && !x.ek && !x.ready ? people(c.id).filter(p => !x.devices.some(d => d.user_id === p.id)).map(p => p.name.split(' ')[0]) : [], code = x && (x.ek || x.ready) ? await CLE.digits(x.devices) : null; if (!on()) return;
-    sheet('Chiffrement', !x ? '<p>Vérifiez votre réseau, puis réessayez.</p>' : !code ? `<p>Cette discussion n’est pas encore chiffrée. Elle le sera quand ${wait.length > 3 ? wait.length + ' personnes auront' : esc(wait.join(', ')) + (wait.length > 1 ? ' auront' : ' aura')} ouvert la nouvelle version de Break.</p>` : `<p>Les <b>messages écrits</b> et les légendes sont chiffrés sur votre appareil. Seules les personnes de la discussion peuvent les lire, pas même Break.</p><p class="mut">Les photos, vocaux, fichiers, appels et statuts ne sont pas encore chiffrés de cette façon.</p><h3>Code de sécurité</h3><p class="code">${code.join(' ')}</p><p class="s mut">Comparez-le de vive voix. S’il est identique des deux côtés, personne ne s’est glissé entre vous. Il change quand quelqu’un ajoute un appareil.</p><h3>Appareils</h3>${people(c.id).map(p => { const n = x.devices.filter(d => d.user_id === p.id).length; return `<div class="row">${av(p.name, p.avatar_url, p.id)}<b class="grow cut">${p.id === S.me.id ? 'Vous' : esc(p.name)}</b><span class="mut">${n ? n + (n > 1 ? ' appareils' : ' appareil') : 'Aucun'}</span></div>`; }).join('')}`);
+    sheet('Chiffrement', !x ? '<p>Vérifiez votre réseau, puis réessayez.</p>' : !code ? `<p>Cette discussion n’est pas encore chiffrée. Elle le sera quand ${wait.length > 3 ? wait.length + ' personnes auront' : esc(wait.join(', ')) + (wait.length > 1 ? ' auront' : ' aura')} ouvert la nouvelle version de Break.</p>` : `<p>Les <b>messages, photos, vidéos, vocaux et fichiers</b> sont chiffrés sur votre appareil. Seules les personnes de la discussion peuvent les ouvrir, pas même Break.</p><p class="mut">Les appels, les statuts et ce qui a été envoyé avant cette protection ne sont pas chiffrés de cette façon.</p><h3>Code de sécurité</h3><p class="code">${code.join(' ')}</p><p class="s mut">Comparez-le de vive voix. S’il est identique des deux côtés, personne ne s’est glissé entre vous. Il change quand quelqu’un ajoute un appareil.</p><h3>Appareils</h3>${people(c.id).map(p => { const n = x.devices.filter(d => d.user_id === p.id).length; return `<div class="row">${av(p.name, p.avatar_url, p.id)}<b class="grow cut">${p.id === S.me.id ? 'Vous' : esc(p.name)}</b><span class="mut">${n ? n + (n > 1 ? ' appareils' : ' appareil') : 'Aucun'}</span></div>`; }).join('')}`);
   },
   async devices() {
     sheet('Mes appareils', '<p class="mut" role="status">Chargement…</p>'); const d = await E2E.init(), l = await run(sb.rpc('my_devices')); if (!$('#sheet').open || $('#sheet h2')?.textContent !== 'Mes appareils') return;
@@ -1269,14 +1305,15 @@ const A = {
   cancel(id) { const m = ups.get(id) || wait.get(id); if (!m) return; ups.delete(id); dropJob(id); m.fetch?.abort().catch(() => {}); if (m.job) { m.job.stop(); m.job.drop(); } if (wait.delete(id)) return repaint(m); S.msgs.set(m.conversation_id, S.msgs.get(m.conversation_id).filter(x => x !== m)); log(true); },
   async view(id) {
     const m = msgOf(id), v = /^video\//.test(m.file_type); $('#view').dataset.id = id;
-    await sign([[m.file_path, m.file_r2]]); const u = urls.get(m.file_path)?.url; if (!u) return toast('Fichier indisponible, vérifiez votre réseau');
-    $('#view').innerHTML = `<div class="vb"><span class="grow cut">${esc(S.tab === 'channels' ? chanOf(S.chan)?.name : m.sender_id === S.me.id ? 'Vous' : people(S.chat).find(p => p.id === m.sender_id)?.name || 'Ancien membre')}</span>${ib('download', 'download', 'Enregistrer', id)}${ib('x', 'unview', 'Fermer')}</div>${v ? `<video src="${esc(u)}" controls autoplay playsinline></video>` : `<img src="${esc(u)}" alt="${esc(m.body || 'Photo')}">`}`;
+    if (m.fk && v && !urls.get(m.file_path)?.url) return watch(m);
+    await sign([[m.file_path, m.file_r2, m]]); const u = urls.get(m.file_path)?.url; if (!u) return toast('Fichier indisponible, vérifiez votre réseau');
+    $('#view').innerHTML = `${viewBar(m)}${v ? `<video src="${esc(u)}" controls autoplay playsinline></video>` : `<img src="${esc(u)}" alt="${esc(m.body || 'Photo')}">`}`;
     const x = $('#view video, #view img'); x.onerror = () => toast(v ? 'Cette vidéo ne se lit pas ici, téléchargez-la' : 'Photo indisponible');
     if (!$('#view').open) $('#view').showModal();
   },
   unview: () => $('#view').close(),
   async download(id) {
-    const m = msgOf(id); if (apple && navigator.canShare && m.file_size <= 300 * 1024 * 1024) return keepFile(m); const a = document.createElement('a'); $('#sheet').close();
+    const m = msgOf(id); if (m.fk || (apple && navigator.canShare && m.file_size <= 300 * 1024 * 1024)) return keepFile(m); const a = document.createElement('a'); $('#sheet').close();
     a.href = m.file_r2 ? (await r2('get', { paths: [m.file_path], name: m.file_name })).urls[m.file_path] : (await run(box.createSignedUrl(m.file_path, 300, { download: m.file_name }))).signedUrl; a.rel = 'noopener'; a.click(); toast(apple ? 'Ouverture du fichier…' : 'Enregistrement dans Téléchargements');
   },
   async keepfile() { try { await navigator.share({ files: [kept] }); $('#sheet').close(); } catch (e) { if (e?.name !== 'AbortError') toast('Enregistrement impossible, réessayez'); } },
@@ -1286,9 +1323,9 @@ const A = {
 };
 const REASONS = [['spam', 'Publicité ou spam'], ['harcelement', 'Harcèlement ou insultes'], ['violence', 'Violence ou menaces'], ['sexuel', 'Contenu sexuel non voulu'], ['mineur', 'Danger pour un mineur'], ['arnaque', 'Arnaque ou faux compte'], ['autre', 'Autre chose']];
 const F = {
-  async report() { const [k, id] = $('#rt').value.split('|'); await run(sb.rpc('report', { p_kind: k, p_target: id, p_reason: document.querySelector('[name=why]:checked').value, p_details: $('#rd').value, p_excerpt: (k === 'message' && msgOf(id)?.body) || null })); $('#sheet').close(); toast('Signalement envoyé, merci'); },
+  async report() { const [k, id] = $('#rt').value.split('|'); await run(sb.rpc('report', { p_kind: k, p_target: id, p_reason: document.querySelector('[name=why]:checked').value, p_details: $('#rd').value, p_excerpt: (k === 'message' && brief(msgOf(id) || {})) || null })); $('#sheet').close(); toast('Signalement envoyé, merci'); },
   verrou: () => LOCK.create(), verrouoff: () => LOCK.off(), verroumdp: () => LOCK.tryPass(),
-  sendfiles() { if (!chosen || !still(chosen.to)) return $('#sheet').close(); if (chosen.to.k !== 'chat') { const cap = $('#cap').value.trim(), l = chosen.list.map((x, i) => prepare(x, i ? null : cap || null)); chosen = null; $('#sheet').close(); if (l[0].to.k === 'status' && S.tab !== 'status') A.tab('status'); return l.forEach(upload); } const cap = $('#cap').value.trim(), re = S.reply?.id || null, l = chosen.list.map((x, i) => prepare(x, i ? null : cap || null, i ? null : re)); chosen = null; S.reply = null; replyBar(); $('#sheet').close(); l.forEach(upload); log(); },
+  async sendfiles() { const lot = chosen, safe = lot?.to.k === 'chat' && await E2E.can(lot.to.id); if (!lot || chosen !== lot) return; if (safe) lot.list.forEach(x => { x.fk = CLE.fkey(); }); if (!still(chosen.to)) return $('#sheet').close(); if (chosen.to.k !== 'chat') { const cap = $('#cap').value.trim(), l = chosen.list.map((x, i) => prepare(x, i ? null : cap || null)); chosen = null; $('#sheet').close(); if (l[0].to.k === 'status' && S.tab !== 'status') A.tab('status'); return l.forEach(upload); } const cap = $('#cap').value.trim(), re = S.reply?.id || null, l = chosen.list.map((x, i) => prepare(x, i ? null : cap || null, i ? null : re)); chosen = null; S.reply = null; replyBar(); $('#sheet').close(); l.forEach(upload); log(); },
   story() { const v = $('#sx').value.trim(); if (!v) { toast('Écrivez quelques mots'); return $('#sx').focus(); } const id = crypto.randomUUID(), m = { id, to: { k: 'status', id: S.me.id }, body: v, bg: color, font: police }; wait.set(id, m); $('#sheet').close(); if (S.tab !== 'status') A.tab('status'); return publish(m); },
   async sreply() {
     const v = $('#sr').value.trim(), x = storyItems()[story.n]; if (!v || !x) return; const about = x.body ? `« ${x.body.length > 60 ? x.body.slice(0, 60) + '…' : x.body} »` : isVideo(x) ? '(vidéo)' : '(photo)';

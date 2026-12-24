@@ -43,9 +43,33 @@ const CLE = (() => {
   }
   const aad = m => te.encode(['break-msg-1', m.conversation_id, m.id].join('|'));
   // Le texte est complété par des espaces : sa longueur exacte ne se devine pas.
-  async function seal(k, m, text) { const s = te.encode(JSON.stringify({ t: text, s: m.sender_id })), iv = rnd(12), p = new Uint8Array(Math.ceil((s.length + 1) / 64) * 64).fill(32); p.set(s); return b64(join(iv, await S.encrypt({ name: 'AES-GCM', iv, additionalData: aad(m) }, k, p))); }
-  async function open(k, m) { const b = un(m.enc), x = JSON.parse(td.decode(await S.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: aad(m) }, k, b.slice(12)))); if (typeof x.t !== 'string' || (m.sender_id && x.s !== m.sender_id)) throw Error('auteur'); return x.t; }
+  async function seal(k, m, text, f) { const s = te.encode(JSON.stringify({ t: text || '', s: m.sender_id, ...(f ? { f } : {}) })), iv = rnd(12), p = new Uint8Array(Math.ceil((s.length + 1) / 64) * 64).fill(32); p.set(s); return b64(join(iv, await S.encrypt({ name: 'AES-GCM', iv, additionalData: aad(m) }, k, p))); }
+  async function open(k, m) { const b = un(m.enc), x = JSON.parse(td.decode(await S.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: aad(m) }, k, b.slice(12)))); if (typeof x.t !== 'string' || (m.sender_id && x.s !== m.sender_id)) throw Error('auteur'); return x; }
   // Code à comparer de vive voix : le même des deux côtés si personne ne s'est glissé au milieu.
   async function digits(devices) { const h = new Uint8Array(await S.digest('SHA-512', te.encode('break-code-1|' + devices.map(d => [d.user_id, d.id, d.pub].join(':')).sort().join('|')))), o = []; for (let i = 0; i < 12; i++) { let n = 0; for (let j = 0; j < 5; j++) n = n * 256 + h[i * 5 + j]; o.push(String(n % 1e5).padStart(5, '0')); } return o; }
-  return { device, create, keep, key, seal, open, digits, forget: () => { mem.clear(); none.clear(); } };
+  // Fichiers : une clé neuve par fichier, transmise dans le message chiffré. Morceaux de 1 Mo, numérotés, le dernier marqué :
+  // impossible d'en retirer, d'en déplacer ou de couper la fin sans que cela se voie.
+  const CH = 1048576, PC = CH - 16, csize = n => n + 16 * Math.max(1, Math.ceil(n / PC)), count = n => Math.max(1, Math.ceil(n / PC));
+  const spot = (i, n, thumb) => { const v = new Uint8Array(12); v[0] = i === n - 1 ? 1 : 0; v[1] = thumb ? 1 : 0; new DataView(v.buffer).setUint32(8, i); return v; };
+  const fkey = () => b64(rnd(32)), fkeys = new Map(), fopen = k => { if (!fkeys.has(k)) fkeys.set(k, aes(un(k))); return fkeys.get(k); };
+  // Chiffre la partie [a, b[ du fichier chiffré ; « a » tombe toujours au début d'un morceau.
+  async function fseal(k, blob, a = 0, b = csize(blob.size), thumb) {
+    const key = await fopen(k), n = count(blob.size), out = [];
+    for (let i = a / CH; i < Math.ceil(b / CH); i++) out.push(await S.encrypt({ name: 'AES-GCM', iv: spot(i, n, thumb) }, key, await blob.slice(i * PC, Math.min(blob.size, (i + 1) * PC)).arrayBuffer()));
+    return new Blob(out);
+  }
+  const fchunk = async (k, bytes, i, size, thumb) => new Uint8Array(await S.decrypt({ name: 'AES-GCM', iv: spot(i, count(size), thumb) }, await fopen(k), bytes));
+  // Lit une réponse du réseau et rend le fichier en clair, sans jamais tout garder en double.
+  async function fread(k, res, size, type, thumb, seen) {
+    const rd = res.body.getReader(), n = count(size), parts = []; let buf = [], len = 0, i = 0, got = 0;
+    const flat = m => { const o = new Uint8Array(m); let p = 0; while (p < m) { const x = buf[0], t = Math.min(x.length, m - p); o.set(x.subarray(0, t), p); p += t; t === x.length ? buf.shift() : buf[0] = x.subarray(t); } len -= m; return o; };
+    for (;;) { const { done, value } = await rd.read(); if (value) { buf.push(value); len += value.length; got += value.length; seen?.(got / csize(size)); } while (len >= CH || (done && len)) { if (i >= n) throw Error('fichier'); parts.push(new Blob([await fchunk(k, flat(Math.min(CH, len)), i++, size, thumb)])); } if (done) break; }
+    if (i !== n) throw Error('fichier incomplet'); const o = new Blob(parts, { type }); if (o.size !== size) throw Error('fichier'); return o;
+  }
+  // Lecture d'une vidéo par morceaux, pour le service en arrière-plan.
+  async function fpart(x, from, to) {
+    const a = Math.floor(from / PC), b = Math.floor(to / PC), r = await fetch(x.url, { headers: { Range: `bytes=${a * CH}-${Math.min((b + 1) * CH, csize(x.size)) - 1}` } }); if (r.status !== 206) throw Error('stockage ' + r.status);
+    const c = new Uint8Array(await r.arrayBuffer()), o = []; for (let i = a; i <= b; i++) o.push(await fchunk(x.key, c.subarray((i - a) * CH, (i - a + 1) * CH), i, x.size)); return new Blob(o).slice(from - a * PC, to + 1 - a * PC);
+  }
+  return { fkey, csize, fseal, fread, fpart, device, create, keep, key, seal, open, digits, forget: () => { mem.clear(); none.clear(); fkeys.clear(); } };
 })();

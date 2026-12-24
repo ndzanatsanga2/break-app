@@ -174,3 +174,4 @@ input[type=checkbox]{width:24px;height:24px;accent-color:var(--acc);flex:none;pa
 .pz{display:grid;gap:14px}.pzq{font:650 21px/1.25 var(--big);text-wrap:balance}.pz textarea{width:100%;resize:none}.pzp{position:relative}.pzp img,.pza img{width:100%;border-radius:20px;max-height:52vh}.pzp .ib{position:absolute;top:8px;right:8px;background:#0009;color:#fff}.pza{display:grid;gap:10px;padding-top:14px;border-top:1px solid var(--line)}.pza .ph{display:block;height:220px;border-radius:20px;background:var(--soft)}
 /* Chiffrement */
 .lk{display:inline-flex;align-items:center;gap:6px;text-align:center}.lk svg{width:14px;height:14px}.day.lk{max-width:92%}.code{font:600 19px/1.7 ui-monospace,Menlo,monospace;letter-spacing:.04em;background:var(--soft);border-radius:18px;padding:14px;text-align:center;user-select:text;-webkit-user-select:text}
+#view #vload{margin:auto;padding:24px;text-align:center}

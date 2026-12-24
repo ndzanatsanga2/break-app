@@ -1,9 +1,9 @@
 // L'application s'ouvre depuis le téléphone, sans attendre le réseau ; la nouvelle version s'installe en arrière-plan.
 // VERSION est l'empreinte des fichiers : lancer tools/version.sh avant chaque mise en ligne.
-const VERSION = 'bc5e64193df7';
+const VERSION = 'c475a5caaddf';
 importScripts('/cle.js?' + VERSION);
 const CACHE = 'break-app-' + VERSION, EXTRA = 'break-extra';
-const FILES = {"/": "9acc10c07c9d9899", "/boot.js": "6d708c3ce78d9b3f", "/themes.css": "59b32d0416228716", "/themes.js": "43a56693cb9382b1", "/cle.js": "1720303f612be8d1", "/style.css": "a4babd657091b840", "/icons.js": "692fbfe59d2d917f", "/config.js": "82686d02f76a414f", "/app.js": "d24414a2d47d37f3", "/emoji.json": "2e61cab76784a840", "/vendor/supabase-2.121.0.js": "4ec3b7e87b1e41c3", "/manifest.webmanifest": "c2d2a40553623f6f", "/icons/icon.svg": "65f2f261258ade76", "/icons/bulle.svg": "03b0b6ad7adbdb8e", "/icons/filigrane.svg": "dc282b9959401642", "/icons/icon-192.png": "83b3cb5910593220", "/icons/badge-96.png": "33cb36900e4ce2ce", "/fonts/figtree-latin-wght-normal.woff2": "4ba7d3d096695818", "/fonts/unbounded-latin-wght-normal.woff2": "22f9b928aa3928a8", "/img/accueil-m.webp": "ec74e41b1a5f4eff", "/img/amis.webp": "9bf6853b09b4c0cd", "/img/appel.webp": "2e9ae6b09825906b", "/img/canal.webp": "cc260ecddb90c998", "/img/statut.webp": "e52fb1cd4b203acf", "/img/contacts.webp": "3566033455a76ce0", "/img/profil.webp": "51a2cf5c29489b29"}; // empreinte de chaque fichier nécessaire à l'ouverture
+const FILES = {"/": "9acc10c07c9d9899", "/boot.js": "6d708c3ce78d9b3f", "/themes.css": "59b32d0416228716", "/themes.js": "43a56693cb9382b1", "/cle.js": "5219ffeed911877d", "/style.css": "8ec2efaa8df9aeb2", "/icons.js": "692fbfe59d2d917f", "/config.js": "82686d02f76a414f", "/app.js": "c8d346c00b3aa6b8", "/emoji.json": "2e61cab76784a840", "/vendor/supabase-2.121.0.js": "4ec3b7e87b1e41c3", "/manifest.webmanifest": "c2d2a40553623f6f", "/icons/icon.svg": "65f2f261258ade76", "/icons/bulle.svg": "03b0b6ad7adbdb8e", "/icons/filigrane.svg": "dc282b9959401642", "/icons/icon-192.png": "83b3cb5910593220", "/icons/badge-96.png": "33cb36900e4ce2ce", "/fonts/figtree-latin-wght-normal.woff2": "4ba7d3d096695818", "/fonts/unbounded-latin-wght-normal.woff2": "22f9b928aa3928a8", "/img/accueil-m.webp": "ec74e41b1a5f4eff", "/img/amis.webp": "9bf6853b09b4c0cd", "/img/appel.webp": "2e9ae6b09825906b", "/img/canal.webp": "cc260ecddb90c998", "/img/statut.webp": "e52fb1cd4b203acf", "/img/contacts.webp": "3566033455a76ce0", "/img/profil.webp": "51a2cf5c29489b29"}; // empreinte de chaque fichier nécessaire à l'ouverture
 const SHELL = Object.keys(FILES);
 self.addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(CACHE); // tout ou rien : jamais un mélange de deux versions
@@ -20,7 +20,7 @@ self.addEventListener('activate', e => e.waitUntil((async () => {
 })()));
 const net = (req, ms) => new Promise((ok, no) => { const t = setTimeout(() => no(Error('lent')), ms); fetch(req).then(r => { clearTimeout(t); ok(r); }, e => { clearTimeout(t); no(e); }); });
 self.addEventListener('fetch', e => {
-  const u = new URL(e.request.url);
+  const u = new URL(e.request.url); if (u.origin === location.origin && u.pathname.startsWith('/clair/')) return e.respondWith(film(e.request, u.pathname.slice(7)).catch(() => new Response('', { status: 502 })));
   if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname === '/sw.js' || u.pathname.startsWith('/envoi/')) return;
   e.respondWith((async () => {
     // « / » même avec des paramètres (retour de Google, liens) : la page les lit elle-même.
@@ -37,7 +37,7 @@ self.addEventListener('push', e => e.waitUntil((async () => {
   const open = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).some(c => c.visibilityState === 'visible');
   // Break déjà à l'écran : rien à ajouter. Safari exige pourtant une notification à chaque envoi : on l'affiche et on la retire.
   const safari = /safari/i.test(navigator.userAgent) && !/chrome|chromium|android/i.test(navigator.userAgent); if (open && !safari) return;
-  if (d.enc) try { const dev = await CLE.device(String(d.token).split('.')[0]), k = await CLE.key(dev, d.ek, d.conv, () => ({ wrapped: d.wrapped, by_device: d.by, by_pub: d.by_pub, conversation_id: d.conv })); d.body = (d.pre || '') + (await CLE.open(k, { id: d.mid, conversation_id: d.conv, sender_id: d.from, enc: d.enc })).slice(0, 180); } catch {}
+  if (d.enc) try { const dev = await CLE.device(String(d.token).split('.')[0]), k = await CLE.key(dev, d.ek, d.conv, () => ({ wrapped: d.wrapped, by_device: d.by, by_pub: d.by_pub, conversation_id: d.conv })); const x = await CLE.open(k, { id: d.mid, conversation_id: d.conv, sender_id: d.from, enc: d.enc }), y = x.f?.y || ''; d.body = (d.pre || '') + (x.t || (!x.f ? 'Nouveau message' : x.f.wv ? 'Message vocal' : /^image\//.test(y) ? 'Photo' : /^video\//.test(y) ? 'Vidéo' : x.f.n)).slice(0, 180); } catch {}
   await self.registration.showNotification(d.title, { body: d.body || '', tag: d.tag, renotify: !open, silent: open, icon: d.icon || '/icons/icon-192.png', badge: '/icons/badge-96.png', data: { url: d.url, token: d.token, title: d.title, tag: d.tag, ek: d.ek, conv: d.conv, wrapped: d.wrapped, by: d.by, by_pub: d.by_pub }, requireInteraction: d.kind === 'call', ...(d.token && d.kind === 'call' && !open ? { actions: [{ action: 'accept', title: 'Répondre' }, { action: 'decline', title: 'Refuser' }] } : d.token && !open ? { actions: [{ action: 'reply', type: 'text', title: 'Répondre', placeholder: 'Votre message' }, { action: 'read', title: 'Marquer comme lu' }] } : {}), ...(open ? {} : { vibrate: d.kind === 'call' ? [400, 200, 400, 200, 400, 200, 400] : [200] }) });
   if (open) (await self.registration.getNotifications({ tag: d.tag })).forEach(n => n.close());
 })()));
@@ -59,6 +59,13 @@ self.addEventListener('notificationclick', e => { const n = e.notification, text
   const url = (n.data?.url || '/') + (e.action === 'accept' ? '&ok=1' : ''), l = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }), c = l.find(x => new URL(x.url).pathname === '/');
   if (c) { try { await c.focus(); c.postMessage({ open: url }); return; } catch {} } await self.clients.openWindow(url);
 })()); });
+
+// Vidéo chiffrée : on ne télécharge et ne déchiffre que la partie demandée par le lecteur.
+async function film(req, id) {
+  const x = await tx('files', 'readonly', o => o.get('clair-' + id)); if (!x) return new Response('', { status: 404 });
+  const m = /bytes=(\d+)-(\d*)/.exec(req.headers.get('range') || 'bytes=0-'), a = +m[1], b = Math.min(m[2] ? +m[2] : Infinity, a + 2097151, x.size - 1); if (a >= x.size) return new Response('', { status: 416, headers: { 'Content-Range': 'bytes */' + x.size } });
+  const d = await CLE.fpart(x, a, b); return new Response(d, { status: 206, headers: { 'Content-Type': x.type, 'Content-Length': String(d.size), 'Content-Range': `bytes ${a}-${b}/${x.size}`, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' } });
+}
 
 // Fin d'un envoi confié au téléphone : on assemble le fichier et on publie le message, même application fermée.
 const base = () => new Promise((ok, no) => { const q = indexedDB.open('break', 1); q.onupgradeneeded = () => { q.result.createObjectStore('jobs', { keyPath: 'id' }); q.result.createObjectStore('files', { keyPath: 'id' }); }; q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); });
