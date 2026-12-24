@@ -168,3 +168,7 @@ input[type=checkbox]{width:24px;height:24px;accent-color:var(--acc);flex:none;pa
 @media(prefers-reduced-motion:reduce){*,::before,::after{animation:none!important;transition:none!important}}
 @media(max-width:360px){#call .ctl{gap:7px;padding-inline:8px}#call .ctl button{width:46px;height:46px}#call .ctl .end{width:64px}}
 .kf{display:grid;gap:14px}.kf .track{height:8px;border-radius:4px}
+/* Pause du jour */
+.pzc{display:flex;align-items:center;gap:12px;width:calc(100% - 32px);margin:0 16px 14px;padding:13px 16px;border-radius:22px;background:var(--act);color:var(--on)}.pzc b{display:block;font:650 16px/1.25 var(--big);margin:2px 0 3px;text-wrap:balance}.pzc.done{background:#ffffff24;color:#fff}.pzc.done b{font-size:14px}
+.faces{display:inline-flex;vertical-align:middle}.faces .av{margin-left:-9px;border:2px solid var(--act)}.faces .av:first-child{margin-left:0}.pzc.done .faces .av,.pz .faces .av{border-color:transparent}
+.pz{display:grid;gap:14px}.pzq{font:650 21px/1.25 var(--big);text-wrap:balance}.pz textarea{width:100%;resize:none}.pzp{position:relative}.pzp img,.pza img{width:100%;border-radius:20px;max-height:52vh}.pzp .ib{position:absolute;top:8px;right:8px;background:#0009;color:#fff}.pza{display:grid;gap:10px;padding-top:14px;border-top:1px solid var(--line)}.pza .ph{display:block;height:220px;border-radius:20px;background:var(--soft)}

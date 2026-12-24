@@ -302,3 +302,25 @@ select public.finish_upload(:A, 'chat', :'bg', :'bgr'); select public.finish_upl
 select pg_temp.refuse(format('select public.finish_upload(%L, ''chat'', %L, %L)', :B, :'bg', :'bgr'), 'ticket d’un autre');
 select pg_temp.refuse(format('select public.finish_upload(%L, ''chan'', %L, %L)', :A, :'bg', :'bgr'), 'détourner un envoi vers un canal');
 reset role; select pg_temp.ok((select count(*) = 1 from public.messages where file_path = :'bg' and sender_id = :A and created_at > now() - interval '1 hour'), 'envoi terminé une seule fois, au bon nom et à la bonne date');
+-- Pause du jour
+reset role; select private.plan_pause(current_date - 1), private.plan_pause(current_date), private.plan_pause(current_date + 1);
+update public.pauses set opens_at = now() + (day - current_date) * interval '1 day' - interval '1 minute';
+select pg_temp.ok((select count(*) = 3 and count(distinct question) = 3 from public.pauses), 'trois questions différentes');
+delete from public.blocks; set role authenticated; select set_config('test.uid', :A, false);
+select pg_temp.refuse('select * from public.pauses', 'lire la question de demain');
+insert into public.pause_answers (id, day, user_id, body) values ('99999999-0000-4000-8000-000000000001', current_date, :A, 'Le ciel');
+select pg_temp.refuse(format('insert into public.pause_answers (day, user_id, body) values (current_date, %L, ''deux'')', :A), 'répondre deux fois');
+select pg_temp.refuse(format('insert into public.pause_answers (day, user_id, body) values (current_date + 1, %L, ''avance'')', :A), 'répondre à demain');
+select pg_temp.refuse(format('insert into public.pause_answers (day, user_id, body) values (current_date, %L, ''faux'')', :B), 'répondre pour un autre');
+select set_config('test.uid', :B, false);
+select pg_temp.ok((select count(*) = 0 from public.pause_answers), 'rien à voir avant de répondre');
+select pg_temp.ok((public.pause_now() ->> 'answered') = 'false' and jsonb_array_length(public.pause_now() -> 'friends') = 1 and jsonb_array_length(public.pause_now() -> 'answers') = 0, 'on sait qui a répondu, pas quoi');
+insert into public.pause_answers (id, day, user_id, body) values ('99999999-0000-4000-8000-000000000002', current_date, :B, 'La mer');
+select pg_temp.ok((select count(*) = 2 from public.pause_answers) and jsonb_array_length(public.pause_now() -> 'answers') = 2 and (public.pause_now() ->> 'streak')::int = 1, 'tout s’ouvre après la réponse');
+insert into public.pause_likes values ('99999999-0000-4000-8000-000000000001', :B); select public.report('pause', '99999999-0000-4000-8000-000000000001', 'spam');
+select pg_temp.refuse(format('insert into public.pause_likes values (''99999999-0000-4000-8000-000000000002'', %L)', :B), 'aimer sa réponse');
+reset role; insert into auth.users values ('d4d4d4d4-1111-4000-8000-000000000004', '{"full_name":"Dina"}'); set role authenticated;
+select set_config('test.uid', 'd4d4d4d4-1111-4000-8000-000000000004', false); insert into public.pause_answers (day, user_id, body) values (current_date, 'd4d4d4d4-1111-4000-8000-000000000004', 'Moi');
+select pg_temp.ok((select count(*) = 1 from public.pause_answers), 'un inconnu ne voit que sa réponse');
+select pg_temp.refuse('select * from public.pause_targets(gen_random_uuid())', 'lister les appareils');
+reset role; select private.tick_pause(); select pg_temp.ok((select announced from public.pauses where day = current_date), 'pause annoncée une fois');

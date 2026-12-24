@@ -31,19 +31,21 @@ async function unseal(hook: string, token: unknown) {
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 // Envoie une notification à chaque appareil concerné ; renvoie le nombre d'appareils encore à prévenir.
-async function send(c: Config, kind: string, id: string) {
-  const { data, error } = await db.rpc('push_targets', { p_kind: kind, p_id: id }); if (error) throw error;
+async function send(c: Config, kind: string, id: string, after = ''): Promise<{ sent: number; gone: number }> {
+  const { data, error } = kind === 'pause' ? await db.rpc('pause_targets', { p_id: id, p_after: after }) : await db.rpc('push_targets', { p_kind: kind, p_id: id }); if (error) throw error;
   const gone: string[] = []; let sent = 0;
   await Promise.all((data ?? []).map(async (t: Record<string, string>) => {
     try {
       const d = webpush.generateRequestDetails({ endpoint: t.endpoint, keys: { p256dh: t.p256dh, auth: t.auth } },
-        JSON.stringify({ kind, title: t.title, body: t.body, tag: t.tag, url: t.url, icon: t.icon, ...(kind === 'missed' ? {} : { token: await seal(c.hook, t.user_id, t.conversation_id) }) }),
-        { vapidDetails: { subject: 'https://break-app-vert.vercel.app', publicKey: c.public_key, privateKey: c.private_key }, TTL: kind === 'call' ? 15 : 86400, urgency: 'high' });
+        JSON.stringify({ kind, title: t.title, body: t.body, tag: t.tag, url: t.url, icon: t.icon, ...(kind === 'missed' || kind === 'pause' ? {} : { token: await seal(c.hook, t.user_id, t.conversation_id) }) }),
+        { vapidDetails: { subject: 'https://break-app-vert.vercel.app', publicKey: c.public_key, privateKey: c.private_key }, TTL: kind === 'call' ? 15 : kind === 'pause' ? 21600 : 86400, urgency: 'high' });
       const r = await fetch(d.endpoint, { method: 'POST', headers: d.headers as HeadersInit, body: d.body, redirect: 'error', signal: AbortSignal.timeout(10000) });
       if (r.ok) sent++; else { if (r.status === 404 || r.status === 410) gone.push(t.endpoint); console.error('envoi', r.status, new URL(t.endpoint).host, (await r.text()).slice(0, 200)); }
     } catch (e) { console.error('envoi', (e as Error).message); }
   }));
   if (gone.length) await db.rpc('forget_push', { p_endpoints: gone });
+  // La pause concerne tout le monde : on avance par lots de 500 appareils.
+  if (kind === 'pause' && (data ?? []).length === 500) { const more = await send(c, kind, id, data![499].endpoint); return { sent: sent + more.sent, gone: gone.length + more.gone }; }
   return { sent, gone: gone.length };
 }
 // Un appel sonne plusieurs fois, tant que personne n'a répondu, refusé ou raccroché.
@@ -63,6 +65,7 @@ Deno.serve(async req => {
       if (error) { if (error.code === '22023') return json({ message: error.message }, 400); throw error; } return json({ ok: true });
     }
     if (req.headers.get('x-hook') !== c.hook) return json({ message: 'Refusé' }, 403);
+    if (b.kind === 'pause') { EdgeRuntime.waitUntil(send(c, 'pause', b.id).catch(e => console.error('pause', (e as Error).message))); return json({ ok: true }); }
     const r = await send(c, b.kind, b.id);
     if (b.kind === 'call' && r.sent) EdgeRuntime.waitUntil(ring(c, b.id).catch(e => console.error('sonnerie', (e as Error).message)));
     return json(r);
