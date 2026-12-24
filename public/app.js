@@ -1495,13 +1495,13 @@ addEventListener('beforeinstallprompt', e => { e.preventDefault(); installer = e
 addEventListener('appinstalled', () => { installer = null; toast('Break est installé'); });
 // Nouvelle version installée : on recharge dès que rien n'est en cours et que l'application n'est plus à l'écran.
 if (navigator.serviceWorker) {
-  const had = !!navigator.serviceWorker.controller; let stale = false;
+  let had = !!navigator.serviceWorker.controller, stale = false;
   // Nouvelle version : installée en arrière-plan, puis appliquée seule dès qu'un instant de calme le permet, sans perdre l'écran en cours.
   let last = Date.now(); ['pointerdown', 'keydown', 'touchmove', 'wheel'].forEach(k => addEventListener(k, () => { last = Date.now(); }, { passive: true, capture: true }));
   const busy = () => call || rec || flushing || vox.id || [...ups.values()].some(m => m.pending) || $('#txt')?.value || document.querySelector('dialog[open]') || /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName) && document.activeElement.value;
   const renew = () => { if (!stale || busy()) return; if (!document.hidden && (Date.now() - last < 4000 || LOCK.cfg())) return; if (S.me) store.set('ecran', JSON.stringify({ tab: S.tab, chat: S.chat, chan: S.chan })); location.reload(); };
   navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).then(r => { const look = () => { if (!document.hidden && navigator.onLine) r.update().catch(() => {}); }; document.addEventListener('visibilitychange', look); setInterval(look, 30e3); }).catch(() => {});
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { stale = true; renew(); setInterval(renew, 2000); } });
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!had) return void (had = true); if (!stale) setInterval(renew, 2000); stale = true; renew(); });
   document.addEventListener('visibilitychange', renew);
 }
 const q = new URLSearchParams(location.search);
