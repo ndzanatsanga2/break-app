@@ -221,3 +221,9 @@ input[type=checkbox]{width:24px;height:24px;accent-color:var(--acc);flex:none;pa
 .tki .tkw{pointer-events:auto;gap:8px;color:#fff;font:inherit}
 /* Codes QR */
 .qrc{width:min(260px,70vw);margin:0 auto;padding:8px;border-radius:14px;background:#fff}.qrc svg{display:block;width:100%;height:auto}.scv{width:100%;aspect-ratio:1;object-fit:cover;border-radius:14px;background:#000}
+/* Groupes : épingle, sondages, mentions */
+.pinb{display:flex;gap:8px;align-items:center;width:100%;padding:8px 14px;border-bottom:1px solid var(--line);background:var(--soft);color:inherit;font-size:13.5px;text-align:left}.pinb svg{width:16px;height:16px;flex:none}
+.poll{display:grid;gap:6px;min-width:min(260px,62vw)}.poll button{position:relative;display:flex;gap:8px;align-items:center;padding:8px 10px;border-radius:10px;border:1px solid var(--line);overflow:hidden;color:inherit;text-align:left}.poll button i{position:absolute;inset:0 auto 0 0;background:var(--acc);opacity:.18;pointer-events:none}.poll button[aria-pressed=true]{border-color:var(--acc);font-weight:600}.poll button>*{position:relative}
+.mn{color:var(--acc);font-weight:600}.mn.me{background:var(--acc);color:#fff;border-radius:4px;padding:0 3px}
+.mnt{display:flex;gap:6px;overflow-x:auto;padding:6px 10px;border-top:1px solid var(--line);background:var(--bg)}.mnt button{display:flex;gap:6px;align-items:center;flex:none;padding:5px 10px;border-radius:99px;background:var(--soft);color:inherit;max-width:220px}
+.pol{display:grid;gap:6px}

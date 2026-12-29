@@ -572,3 +572,35 @@ select pg_temp.ok((select followers = 0 from public.public_profile(:E)), 'E reti
 reset role; set role anon;
 select pg_temp.refuse('select * from public.public_names(array[]::uuid[])', 'un visiteur lit les noms');
 reset role;
+-- Groupes : épingle, rôles, invitation, sondages
+set role authenticated; select set_config('test.uid', :A, false);
+select public.create_group('Quartier', array[:B]::uuid[]) as grp2 \gset
+insert into public.messages (conversation_id, sender_id, body) values (:'grp2', :A, 'Réunion samedi') returning id as gm \gset
+select public.pin_message(:'grp2', :'gm');
+select pg_temp.ok((select pinned_id = :'gm' from public.conversations where id = :'grp2'), 'un administrateur épingle un message');
+select set_config('test.uid', :B, false);
+select pg_temp.refuse(format('select public.pin_message(%L, null)', :'grp2'), 'un membre retire l’épingle du groupe');
+select pg_temp.refuse(format('select public.set_role(%L, %L, ''admin'')', :'grp2', :B), 'se nommer administrateur');
+select pg_temp.refuse(format('select public.group_invite(%L, ''get'')', :'grp2'), 'un membre crée le lien d’invitation');
+select pg_temp.refuse(format('update public.conversations set invite_code = %L where id = %L', repeat('a', 32), :'grp2'), 'écrire le code d’invitation directement');
+insert into public.poll_votes (message_id, conversation_id, user_id, choice) values (:'gm', :'grp2', :B, 1);
+update public.poll_votes set choice = 2 where message_id = :'gm';
+select pg_temp.refuse(format('insert into public.poll_votes (message_id, conversation_id, user_id, choice) values (%L, %L, %L, 0)', :'gm', :'grp2', :A), 'voter au nom d’un autre');
+select set_config('test.uid', :A, false);
+select pg_temp.ok((select count(*) = 1 and min(choice) = 2 from public.poll_votes where message_id = :'gm'), 'A voit le vote changé de B');
+select public.set_role(:'grp2', :B, 'admin'); select public.set_role(:'grp2', :A, 'member');
+select set_config('test.uid', :B, false);
+select pg_temp.refuse(format('select public.set_role(%L, %L, ''member'')', :'grp2', :B), 'retirer le dernier administrateur');
+select public.group_invite(:'grp2', 'get') as code \gset
+select pg_temp.ok(public.group_invite(:'grp2', 'get') = :'code', 'le lien reste le même');
+select set_config('test.uid', :C, false);
+select pg_temp.ok((select count(*) = 0 from public.poll_votes) and (select count(*) = 0 from public.conversations where id = :'grp2'), 'C ne voit rien du groupe');
+select pg_temp.refuse(format('insert into public.poll_votes (message_id, conversation_id, user_id, choice) values (%L, %L, %L, 0)', :'gm', :'grp2', :C), 'voter hors du groupe');
+select pg_temp.ok((select members = 2 and not joined from public.invite_preview(:'code')), 'aperçu du groupe avant de rejoindre');
+select pg_temp.ok(public.join_group(:'code') = :'grp2'::uuid, 'le lien mène au groupe');
+select pg_temp.ok((select count(*) = 1 from public.conversations where id = :'grp2'), 'C rejoint par le lien');
+select pg_temp.refuse('select public.join_group(''00000000000000000000000000000000'')', 'lien inconnu');
+select set_config('test.uid', :B, false); select public.group_invite(:'grp2', 'new');
+select set_config('test.uid', :G, false);
+select pg_temp.refuse(format('select public.join_group(%L)', :'code'), 'ancien lien après changement');
+reset role;

@@ -161,7 +161,7 @@ setTimeout(() => { if (S.me) return; let uid; try { uid = JSON.parse(localStorag
 function signedOut() { opening = null; AR.pos = AR.evs = AR.friends = null; Object.assign(SH, { feed: null, orders: null, mine: undefined, prods: null, inbox: null }); Object.assign(MO, { list: null, at: 0, scope: 'all', one: null }); FOL.ids = null; Object.assign(OF, { feed: null, list: null }); SH.only = null; MO.who.clear(); MO.urls.clear(); ['partage', 'position'].forEach(k => mem.set(k, null)); E2E.reset(); mem.set('appareils', null); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('ck-', 'ck.'))).catch(() => {}); down = false; clearTimeout(dt); clearTimeout(kt); ['cache', 'msg-', 'clair-'].forEach(k => DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound(k, k + '\uffff'))).catch(() => {})); mem.set('contacts', null); mem.set('fonds', null); fondUrls.clear(); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('fond-', 'fond.'))).catch(() => {}); found = null; if (rec) stopRec(false); stopVoice(); ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); if (call) endCall(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
 // Lien d'invitation : https://…/?u=identifiant, gardé pendant la connexion.
 const store = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
-function invite() { const e = store.get('ecran'); if (e) { store.set('ecran', null); try { const x = JSON.parse(e); if (x.chat && conv(x.chat)) openChat(x.chat); else if (x.chan) A.chan(x.chan); else if (x.shop) A.goshop(x.shop); else if (x.tab !== 'chats') A.tab(x.tab); } catch {} } if (store.get('pause')) { store.set('pause', null); loadPause().then(() => S.pause && sheets.pz()); } const m = store.get('ouvrir'); if (m) { store.set('ouvrir', null); if (store.get('repondre')) loadCalls(); if (conv(m)) return openChat(m); } const c = store.get('canal'); if (c) { store.set('canal', null); return A.chan(c); } const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
+function invite() { const e = store.get('ecran'); if (e) { store.set('ecran', null); try { const x = JSON.parse(e); if (x.chat && conv(x.chat)) openChat(x.chat); else if (x.chan) A.chan(x.chan); else if (x.shop) A.goshop(x.shop); else if (x.tab !== 'chats') A.tab(x.tab); } catch {} } if (store.get('pause')) { store.set('pause', null); loadPause().then(() => S.pause && sheets.pz()); } const m = store.get('ouvrir'); if (m) { store.set('ouvrir', null); if (store.get('repondre')) loadCalls(); if (conv(m)) return openChat(m); } const c = store.get('canal'); if (c) { store.set('canal', null); return A.chan(c); } const g = store.get('groupe'); if (g) { store.set('groupe', null); return A.gjoin(g).catch(e => toast(explain(e))); } const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
 
 /* ---------- Données ---------- */
 async function all(make) { const out = []; for (let i = 0; ; i += 1000) { const r = await run(make().range(i, i + 999)); out.push(...r); if (r.length < 1000) return out; } }
@@ -344,11 +344,11 @@ function log(keep) {
     const q = m.reply_to && (l.find(x => x.id === m.reply_to) || quotes.get(m.reply_to)), rs = Object.entries((m.reactions || []).reduce((a, r) => (a[r.emoji] = (a[r.emoji] || 0) + 1, a), {}));
     const seen = reads.length && reads.every(r => r >= new Date(m.created_at)), st = !mine || m.deleted_at ? '' : m.failed ? '' : m.pending ? (m.job && !m.sent ? '' : m.queued ? `<span class="wt">${I('clock')}En attente</span>${m.file_path ? '' : `<button data-a="unsend" data-v="${m.id}">Annuler</button>`}` : 'Envoi…') : `<span class="${seen ? 'read' : ''}" role="img" aria-label="${seen ? 'Lu' : 'Envoyé'}">${I(seen ? 'check-check' : 'check')}</span>`;
     return (nd ? `<div class="day">${d}</div>` : '') + `<div class="m ${mine ? 'me' : ''} ${first ? 'first' : ''} ${rs.length ? 'r' : ''} ${pictured(m) ? 'pic2' : ''} ${known && !known.has(m.id) ? 'in' : ''}" data-m="${m.id}">${c.kind === 'group' && !mine && first ? `<div class="name">${esc(nameOf(m.sender_id))}</div>` : ''}
-      ${m.deleted_at ? `<i class="mut">${deleted}</i>` : `${m.reply_to ? `<button class="q" data-a="jump" data-v="${m.reply_to}" aria-label="Voir le message cité"><b>${esc(q ? nameOf(q.sender_id) : '')}</b><span class="cut" style="display:block">${esc(q ? brief(q) : 'Message')}</span></button>` : ''}${m.file_path && !m.locked ? media(m) : ''}${m.body ? `<span class="tx ${jumbo(m.body) ? 'jumbo' : ''}">${linkify(m.body)}</span>` : m.locked ? `<i class="mut lk">${I('lock')}Message chiffré, illisible sur cet appareil</i>` : ''}`}
+      ${m.deleted_at ? `<i class="mut">${deleted}</i>` : `${m.reply_to ? `<button class="q" data-a="jump" data-v="${m.reply_to}" aria-label="Voir le message cité"><b>${esc(q ? nameOf(q.sender_id) : '')}</b><span class="cut" style="display:block">${esc(q ? brief(q) : 'Message')}</span></button>` : ''}${m.file_path && !m.locked ? media(m) : ''}${m.body ? `<span class="tx ${jumbo(m.body) ? 'jumbo' : ''}">${bodyHTML(m, c)}</span>` : m.locked ? `<i class="mut lk">${I('lock')}Message chiffré, illisible sur cet appareil</i>` : ''}`}
       <div class="h">${m.failed ? `<button class="miss" data-a="resend" data-v="${m.id}">Non envoyé, réessayer</button>` : hm(m.created_at) + ' ' + st}${m.deleted_at || m.pending || m.failed ? '' : `<button class="act rep" data-a="reply" data-v="${m.id}" aria-label="Répondre à ce message" title="Répondre">${I('reply')}</button><button class="act" data-a="act" data-v="${m.id}" aria-label="Actions sur le message">${I('smile')}</button>`}</div>${rs.length ? `<span class="re">${rs.map(([e, n]) => esc(e) + (n > 1 ? ' ' + n : '')).join(' ')}</span>` : ''}</div>`;
   }).join(''));
   sign(l.flatMap(m => m.file_path && pictured(m) && shown(m) ? m.locked ? [] : [[shown(m), m.file_r2, m]] : m.file_wave ? [[m.file_path, m.file_r2, m]] : []));
-  if (vox.id) paintVoice();
+  if (vox.id) paintVoice(); pinBar();
   o.scrollTop = keep && !atEnd ? top : atEnd || !keep ? o.scrollHeight : top;
 }
 function replyBar() { const m = S.reply; $('#rep').innerHTML = m ? `<div class="row" style="padding:8px 12px 0;background:var(--bg)"><div class="q grow" style="margin:0"><b>Réponse à ${m.sender_id === S.me.id ? 'vous-même' : esc(people(S.chat).find(p => p.id === m.sender_id)?.name || 'un ancien membre')}</b><span class="cut" style="display:block">${esc(brief(m))}</span></div>${ib('x', 'unreply', 'Annuler la réponse')}</div>` : ''; }
@@ -356,7 +356,7 @@ const grow = () => { const t = $('#txt'); if (!t) return; $('#comp').classList.t
 
 async function openChat(id) {
   if (rec) stopRec(false);
-  S.tab = 'chats'; S.chat = id; S.reply = null; S.loadFail = false; draw(); openRoom(id);
+  S.tab = 'chats'; S.chat = id; S.reply = null; S.loadFail = false; draw(); openRoom(id); grpExtras(id);
   try { await load(id); keepCache(); if (S.chat === id) { log(); readNow(); if (matchMedia('(hover:none)').matches && !mem.get('geste') && S.msgs.get(id).some(m => m.sender_id !== S.me.id)) { mem.set('geste', '1'); toast('Glissez un message vers la droite pour y répondre'); } } } catch { if (S.chat === id) { S.loadFail = true; log(); } if (S.msgs.has(id)) await cited(id, S.msgs.get(id)).catch(() => {}); }
 }
 async function deliver(m) {
@@ -1277,11 +1277,11 @@ const sheets = {
   info: () => {
     const c = conv(S.chat), l = people(c.id), adm = l.find(p => p.id === S.me.id)?.role === 'admin', g = c.kind === 'group';
     sheet(g ? 'Infos du groupe' : 'Infos du contact', `<div class="center">${bigAv(title(c), g ? c.avatar_url : other(c.id)?.avatar_url, g ? c.id : other(c.id)?.id || c.id)}<h2>${esc(title(c))}</h2><p class="mut">${g ? l.length + (l.length > 1 ? ' membres' : ' membre') : other(c.id) ? '@' + esc(other(c.id).handle) : ''}</p>${!g && other(c.id)?.about ? `<p>${esc(other(c.id).about)}</p>` : ''}</div>
-      ${g && adm ? finder('addmember', 'Ajouter') : ''}${g ? `<div>${l.map(p => `<div class="opt">${av(p.name, p.avatar_url, p.id)}<span class="grow"><b class="cut" style="display:block">${esc(p.name)}${p.id === S.me.id ? ' (vous)' : ''}</b>${p.role === 'admin' ? '<span class="s mut">Administrateur</span>' : ''}</span>${p.id !== S.me.id ? ib('message-circle', 'direct', 'Écrire', p.id) + ib('flag', 'signaler', 'Signaler', 'user|' + p.id) + (adm ? ib('x', 'kick', 'Retirer du groupe', p.id) : '') : ''}</div>`).join('')}</div>` : ''}
-      ${g && adm ? `<button class="opt" data-a="editgroup">${I('settings')}<b>Modifier le nom et la photo</b></button>` : ''}<button class="opt" data-a="fond" data-v="${c.id}">${I('image')}<b>Fond et couleur des bulles</b></button><button class="opt" data-a="crypt">${I('lock')}<b>Chiffrement</b></button><button class="opt" data-a="mute">${I(c.muted ? 'bell' : 'bell-off')}<b>${c.muted ? 'Réactiver les notifications' : 'Mettre en sourdine'}</b></button><button class="opt miss" data-a="clearconv">${I('trash-2')}<b>Effacer la discussion de mon côté</b></button>${g ? `<button class="opt miss" data-a="leave">${I('log-out')}<b>Quitter le groupe</b></button>` : other(c.id) ? `${S.blocks.some(x => x.id === other(c.id).id) ? `<button class="opt" data-a="unblock" data-v="${other(c.id).id}">${I('ban')}<b>Débloquer</b></button>` : `<button class="opt miss" data-a="block" data-v="${other(c.id).id}">${I('ban')}<b>Bloquer</b></button>`}<button class="opt miss" data-a="signaler" data-v="user|${other(c.id).id}">${I('flag')}<b>Signaler</b></button>` : ''}`);
+      ${g && adm ? finder('addmember', 'Ajouter') : ''}${g ? `<div>${l.map(p => `<div class="opt">${av(p.name, p.avatar_url, p.id)}<span class="grow"><b class="cut" style="display:block">${esc(p.name)}${p.id === S.me.id ? ' (vous)' : ''}</b>${p.role === 'admin' ? '<span class="s mut">Administrateur</span>' : ''}</span>${p.id !== S.me.id ? ib('message-circle', 'direct', 'Écrire', p.id) + ib('flag', 'signaler', 'Signaler', 'user|' + p.id) + (adm ? ib('shield', 'grole', p.role === 'admin' ? 'Retirer des administrateurs' : 'Nommer administrateur', p.id) + ib('x', 'kick', 'Retirer du groupe', p.id) : '') : ''}</div>`).join('')}</div>` : ''}
+      ${g && adm ? `<button class="opt" data-a="editgroup">${I('settings')}<b>Modifier le nom et la photo</b></button><button class="opt" data-a="ginv">${I('link')}<b>Lien et code QR d’invitation</b></button>` : ''}<button class="opt" data-a="fond" data-v="${c.id}">${I('image')}<b>Fond et couleur des bulles</b></button><button class="opt" data-a="crypt">${I('lock')}<b>Chiffrement</b></button><button class="opt" data-a="mute">${I(c.muted ? 'bell' : 'bell-off')}<b>${c.muted ? 'Réactiver les notifications' : 'Mettre en sourdine'}</b></button><button class="opt miss" data-a="clearconv">${I('trash-2')}<b>Effacer la discussion de mon côté</b></button>${g ? `<button class="opt miss" data-a="leave">${I('log-out')}<b>Quitter le groupe</b></button>` : other(c.id) ? `${S.blocks.some(x => x.id === other(c.id).id) ? `<button class="opt" data-a="unblock" data-v="${other(c.id).id}">${I('ban')}<b>Débloquer</b></button>` : `<button class="opt miss" data-a="block" data-v="${other(c.id).id}">${I('ban')}<b>Bloquer</b></button>`}<button class="opt miss" data-a="signaler" data-v="user|${other(c.id).id}">${I('flag')}<b>Signaler</b></button>` : ''}`);
   },
   act: id => { const m = S.msgs.get(S.chat)?.find(x => x.id === id); if (!m) return; const mine = m.reactions?.find(r => r.user_id === S.me.id)?.emoji;
-    sheet('Message', `<div class="emo">${['👍', '❤️', '😂', '😮', '😢', '🙏'].concat(mine && !['👍', '❤️', '😂', '😮', '😢', '🙏'].includes(mine) ? [mine] : []).slice(-6).map(e => `<button data-a="react" data-v="${id}|${e}" aria-pressed="${e === mine}">${e}</button>`).join('')}<button data-a="morereact" data-v="${id}" aria-label="Plus d’émojis">${I('plus')}</button></div><div><button class="opt" data-a="reply" data-v="${id}">${I('reply')}<b>Répondre</b></button>${m.file_path ? `<button class="opt" data-a="download" data-v="${id}">${I('download')}<b>${apple ? 'Enregistrer' : 'Télécharger'}</b></button>` : ''}${m.body ? `<button class="opt" data-a="copymsg" data-v="${id}">${I('type')}<b>Copier le texte</b></button>` : ''}<button class="opt miss" data-a="hidemsg" data-v="${id}">${I('x')}<b>Supprimer pour moi</b></button>${m.sender_id === S.me.id ? `<button class="opt miss" data-a="del" data-v="${id}">${I('x')}<b>Supprimer pour tout le monde</b></button>` : `<button class="opt miss" data-a="signaler" data-v="message|${id}">${I('flag')}<b>Signaler</b></button>`}</div>`); },
+    sheet('Message', `<div class="emo">${['👍', '❤️', '😂', '😮', '😢', '🙏'].concat(mine && !['👍', '❤️', '😂', '😮', '😢', '🙏'].includes(mine) ? [mine] : []).slice(-6).map(e => `<button data-a="react" data-v="${id}|${e}" aria-pressed="${e === mine}">${e}</button>`).join('')}<button data-a="morereact" data-v="${id}" aria-label="Plus d’émojis">${I('plus')}</button></div><div><button class="opt" data-a="reply" data-v="${id}">${I('reply')}<b>Répondre</b></button>${m.file_path ? `<button class="opt" data-a="download" data-v="${id}">${I('download')}<b>${apple ? 'Enregistrer' : 'Télécharger'}</b></button>` : ''}${m.body ? `<button class="opt" data-a="copymsg" data-v="${id}">${I('type')}<b>Copier le texte</b></button>` : ''}${!m.deleted_at && (conv(S.chat)?.kind !== 'group' || people(S.chat).find(p => p.id === S.me.id)?.role === 'admin') ? `<button class="opt" data-a="pin" data-v="${id}">${I('pin')}<b>${GX.pin.get(S.chat) === id ? 'Retirer l’épingle' : 'Épingler en haut de la discussion'}</b></button>` : ''}<button class="opt miss" data-a="hidemsg" data-v="${id}">${I('x')}<b>Supprimer pour moi</b></button>${m.sender_id === S.me.id ? `<button class="opt miss" data-a="del" data-v="${id}">${I('x')}<b>Supprimer pour tout le monde</b></button>` : `<button class="opt miss" data-a="signaler" data-v="message|${id}">${I('flag')}<b>Signaler</b></button>`}</div>`); },
   edit: () => { draft = null; sheet('Modifier mon profil', profileForm('Enregistrer')); },
   async crypt() {
     const c = conv(S.chat); if (!c) return; sheet('Chiffrement', '<p class="mut" role="status">Chargement…</p>'); const x = await E2E.state(c.id, true).catch(() => null), on = () => $('#sheet').open && $('#sheet h2')?.textContent === 'Chiffrement'; if (!on()) return;
@@ -1412,7 +1412,7 @@ const A = {
   async del(id) { $('#sheet').close(); const m = msgOf(id); await drop(m); await run(sb.rpc('delete_message', { p_message: id })); },
   unsend(id) { const m = msgOf(id); if (!m?.queued) return; m.gone = true; m.queued = false; dropBox(id); S.msgs.set(m.conversation_id, S.msgs.get(m.conversation_id).filter(x => x !== m)); log(); soonRefresh(); },
   resend(id) { const w = wait.get(id), m = w || msgOf(id); return m.job && !m.sent ? upload(m) : w ? publish(m) : deliver(m); },
-  attach: () => sheet('Envoyer', `<div><button class="opt" data-a="photos">${I('image')}<span><b style="display:block">Photos et vidéos</b><span class="s mut">Photos allégées pour partir vite</span></span></button><button class="opt" data-a="files">${I('file')}<span><b style="display:block">Fichier</b><span class="s mut">Document, ou photo en qualité d’origine</span></span></button></div><p class="s mut">Jusqu’à ${size(MAX)} par fichier. ${canBg() ? 'L’envoi continue si vous quittez Break.' : apple ? 'Si vous quittez Break, l’envoi reprend à votre retour.' : 'Si Break se ferme, l’envoi reprend à la réouverture.'}</p>`),
+  attach: () => sheet('Envoyer', `<div><button class="opt" data-a="poll">${I('check-check')}<span><b style="display:block">Sondage</b><span class="s mut">Une question, jusqu’à 12 choix</span></span></button><button class="opt" data-a="photos">${I('image')}<span><b style="display:block">Photos et vidéos</b><span class="s mut">Photos allégées pour partir vite</span></span></button><button class="opt" data-a="files">${I('file')}<span><b style="display:block">Fichier</b><span class="s mut">Document, ou photo en qualité d’origine</span></span></button></div><p class="s mut">Jusqu’à ${size(MAX)} par fichier. ${canBg() ? 'L’envoi continue si vous quittez Break.' : apple ? 'Si vous quittez Break, l’envoi reprend à votre retour.' : 'Si Break se ferme, l’envoi reprend à la réouverture.'}</p>`),
   photos: () => pick('image/*,video/*', false), files: () => pick('', true),
   unpick(i) { chosen.list.splice(i, 1); chosen.list.length ? preview() : $('#sheet').close(); },
   pause(id) { const m = ups.get(id); if (!m || m.bg) return; m.paused ? upload(m) : (m.paused = true, m.pending = false, m.job.stop()); bar(m); },
@@ -2002,9 +2002,9 @@ const QR = (() => {
 // qr:fin
 /* ---------- Codes QR : profil, canal, boutique, groupe. Ils portent un lien Break ; l'appareil photo du téléphone suffit à les lire. ---------- */
 let scanOn = null;
-function qrSheet(t, url, d) {
+function qrSheet(t, url, d, extra = '') {
   sheet(t, `<div class="qrc">${QR.svg(url)}</div><p class="s mut" style="text-align:center">${d}</p><div class="row"><button class="b grow" data-a="qrcopy" data-v="${esc(url)}">Copier le lien</button>${navigator.share ? `<button class="follow" data-a="qrshare" data-v="${esc(url)}">${I('share-2')} Partager</button>` : ''}</div>
-    ${'BarcodeDetector' in window ? `<button class="it" data-a="scan"><span class="ib">${I('scan-line')}</span><span class="grow"><b>Scanner un code</b><span class="sub">Profil, groupe, canal ou boutique</span></span></button>` : '<p class="s mut">Pour lire un code, visez-le avec l’appareil photo du téléphone.</p>'}`);
+    ${'BarcodeDetector' in window ? `<button class="it" data-a="scan"><span class="ib">${I('scan-line')}</span><span class="grow"><b>Scanner un code</b><span class="sub">Profil, groupe, canal ou boutique</span></span></button>` : '<p class="s mut">Pour lire un code, visez-le avec l’appareil photo du téléphone.</p>'}${extra}`);
 }
 function qrOpen(raw) {
   let u; try { u = new URL(raw); } catch { return toast('Ce code n’est pas un lien Break'); } if (u.origin !== location.origin) return toast('Ce code n’est pas un lien Break');
@@ -2029,6 +2029,64 @@ Object.assign(A, {
     const bd = new BarcodeDetector({ formats: ['qr_code'] }); clearInterval(scanOn);
     scanOn = setInterval(async () => { const [c] = await bd.detect(v).catch(() => []); if (c?.rawValue) { stop(); qrOpen(c.rawValue); } }, 350);
   },
+});
+/* ---------- Groupes : épingle, sondages, @mentions, rôles, lien d'invitation. Un sondage est un message chiffré comme les autres ;
+   la base ne garde que le numéro du choix de chacun. ---------- */
+const GX = { pin: new Map(), votes: new Map() }, POLL = /^📊 (.{1,200})\n((?:• .{1,100}(?:\n|$)){2,12})$/u;
+const pollOf = b => { const x = POLL.exec(b || ''); return x && { q: x[1], o: x[2].split('\n').filter(Boolean).map(s => s.slice(2)) }; };
+async function grpExtras(c) {
+  try { const [[x], v] = await Promise.all([run(sb.from('conversations').select('pinned_id').eq('id', c)), run(sb.from('poll_votes').select('message_id, user_id, choice').eq('conversation_id', c))]);
+    const m = new Map(); v.forEach(r => { if (!m.has(r.message_id)) m.set(r.message_id, []); m.get(r.message_id).push(r); }); GX.pin.set(c, x?.pinned_id || null); GX.votes.set(c, m);
+    if (S.chat === c) log(true); } catch {}
+}
+function pinBar() {
+  const o = $('#log'), id = S.chat && GX.pin.get(S.chat); let b = $('#pinb'); if (!o) return; if (!id) return void b?.remove();
+  if (!b) { b = document.createElement('button'); b.id = 'pinb'; b.className = 'pinb'; b.dataset.a = 'jump'; o.before(b); }
+  const m = S.msgs.get(S.chat)?.find(x => x.id === id); b.dataset.v = id; b.innerHTML = `${I('pin')}<span class="grow cut"><b>Message épinglé</b> ${m ? esc(pollOf(m.body) ? '📊 ' + pollOf(m.body).q : brief(m)) : ''}</span>`;
+}
+function bodyHTML(m, c) {
+  const p = pollOf(m.body);
+  if (p) { const v = GX.votes.get(c.id)?.get(m.id) || [], mine = v.find(x => x.user_id === S.me.id)?.choice, t = v.length;
+    return `<span class="poll"><b>${esc(p.q)}</b>${p.o.map((o, i) => { const n = v.filter(x => x.choice === i).length; return `<button data-a="vote" data-v="${m.id}|${i}" aria-pressed="${mine === i}"><i style="width:${t ? Math.round(n * 100 / t) : 0}%"></i><span class="grow">${esc(o)}</span><b>${n}</b></button>`; }).join('')}<span class="s mut">Sondage · ${t} vote${t > 1 ? 's' : ''}${mine != null ? ' · touchez votre choix pour le retirer' : ''}</span></span>`; }
+  const h = linkify(m.body); if (c.kind !== 'group') return h; const hs = new Set(people(c.id).map(x => x.handle));
+  return h.replace(/(^|[\s(>])@([a-z0-9_]{3,24})\b/g, (a, s, k) => hs.has(k) ? `${s}<b class="mn${k === S.me.handle ? ' me' : ''}">@${k}</b>` : a);
+}
+function mentionHint() {
+  const t = $('#txt'), c = conv(S.chat); let b = $('#mnt'); if (!t) return;
+  const x = c?.kind === 'group' && /(^|\s)@([a-z0-9_]{0,24})$/i.exec(t.value.slice(0, t.selectionStart)), k = x ? x[2].toLowerCase() : '';
+  const l = x ? people(c.id).filter(p => p.id !== S.me.id && p.handle && (p.handle.startsWith(k) || p.name.toLowerCase().startsWith(k))).slice(0, 5) : [];
+  if (!l.length) return void b?.remove();
+  if (!b) { b = document.createElement('div'); b.id = 'mnt'; b.className = 'mnt'; $('#comp').before(b); }
+  b.innerHTML = l.map(p => `<button type="button" data-a="mention" data-v="${esc(p.handle)}">${av(p.name, p.avatar_url, p.id, 'mini')}<b class="cut">${esc(p.name)}</b><span class="s mut">@${esc(p.handle)}</span></button>`).join('');
+}
+document.addEventListener('input', e => { if (e.target.id === 'txt') mentionHint(); });
+function sendBody(v) { const m = { id: crypto.randomUUID(), conversation_id: S.chat, sender_id: S.me.id, body: v, reply_to: null, created_at: new Date().toISOString(), reactions: [] }; if (!S.msgs.has(S.chat)) S.msgs.set(S.chat, []); merge(S.chat, [m]); deliver(m); }
+const pollRow = () => '<input class="pop" maxlength="100" placeholder="Choix">';
+Object.assign(A, {
+  mention(h) { const t = $('#txt'), i = t.selectionStart, a = t.value.slice(0, i).replace(/@[a-z0-9_]*$/i, '@' + h + ' '); t.value = a + t.value.slice(i); t.focus(); t.selectionStart = t.selectionEnd = a.length; grow(); $('#mnt')?.remove(); },
+  poll() { sheet('Nouveau sondage', `<form data-f="poll"><label>Question<input id="poq" maxlength="200" placeholder="On se retrouve quand ?"></label><div id="pol" class="pol">${pollRow()}${pollRow()}</div><button type="button" class="follow" data-a="pollmore">${I('plus')} Ajouter un choix</button><button class="b">Envoyer le sondage</button><p class="s mut">Une réponse par personne. Chacun voit le nombre de voix de chaque choix.</p></form>`); $('#poq').focus(); },
+  pollmore() { const l = $('#pol'); if (l.children.length >= 12) return toast('12 choix au plus'); l.insertAdjacentHTML('beforeend', pollRow()); l.lastElementChild.focus(); },
+  async vote(v) {
+    const [mid, n] = v.split('|'), i = +n, c = S.chat, had = GX.votes.get(c)?.get(mid)?.find(x => x.user_id === S.me.id), t = sb.from('poll_votes');
+    await run(had ? (had.choice === i ? t.delete().eq('message_id', mid).eq('user_id', S.me.id) : t.update({ choice: i }).eq('message_id', mid).eq('user_id', S.me.id)) : t.insert({ message_id: mid, conversation_id: c, user_id: S.me.id, choice: i }));
+    await grpExtras(c);
+  },
+  async pin(id) { const c = S.chat, off = GX.pin.get(c) === id; await run(sb.rpc('pin_message', { p_conversation: c, p_message: off ? null : id })); GX.pin.set(c, off ? null : id); $('#sheet').close(); pinBar(); toast(off ? 'Épingle retirée' : 'Message épinglé'); },
+  async grole(id) { const c = S.chat, p = people(c).find(x => x.id === id); await run(sb.rpc('set_role', { p_conversation: c, p_user: id, p_role: p?.role === 'admin' ? 'member' : 'admin' })); await refresh(); A.info(); toast(p?.role === 'admin' ? 'N’est plus administrateur' : 'Nommé administrateur'); },
+  async ginv(mode) { const c = S.chat, code = await run(sb.rpc('group_invite', { p_conversation: c, p_mode: mode === 'new' ? 'new' : 'get' }));
+    qrSheet('Inviter dans le groupe', `${location.origin}/?g=${code}`, 'Toute personne qui a ce lien ou ce code peut rejoindre le groupe.', `<button class="opt" data-a="ginv" data-v="new">${I('repeat')}<b>Changer le lien</b></button><button class="opt miss" data-a="ginvoff">${I('x')}<b>Désactiver le lien</b></button>`); if (mode === 'new') toast('Nouveau lien : l’ancien ne marche plus'); },
+  async ginvoff() { await run(sb.rpc('group_invite', { p_conversation: S.chat, p_mode: 'off' })); $('#sheet').close(); toast('Lien d’invitation désactivé'); },
+  async gjoin(code) {
+    const [p] = await run(sb.rpc('invite_preview', { p_code: code })); if (!p) return sheet('Lien expiré', '<p>Ce lien d’invitation n’est plus valable. Demandez-en un nouveau à un administrateur du groupe.</p><button class="b" data-a="close">D’accord</button>');
+    if (p.joined) { await refresh(); return openChat(p.id); }
+    sheet('Rejoindre le groupe', `<div class="center">${bigAv(p.name, p.avatar_url, p.id)}<h2>${esc(p.name)}</h2><p class="mut">${p.members} membre${p.members > 1 ? 's' : ''}</p></div><button class="b" data-a="gjoinok" data-v="${esc(code)}">Rejoindre</button><p class="s mut">Les messages envoyés avant votre arrivée restent illisibles pour vous : ils sont chiffrés de bout en bout.</p>`);
+  },
+  async gjoinok(code) { const id = await run(sb.rpc('join_group', { p_code: code })); await refresh(); $('#sheet').close(); openChat(id); toast('Bienvenue dans le groupe'); },
+});
+Object.assign(F, {
+  poll() { const q = $('#poq').value.trim().replace(/\s+/g, ' '), o = [...document.querySelectorAll('#pol .pop')].map(x => x.value.trim().replace(/\s+/g, ' ')).filter(Boolean);
+    if (!q) return $('#poq').focus(); if (o.length < 2) return toast('Deux choix au moins'); if (new Set(o).size !== o.length) return toast('Deux choix sont identiques');
+    sendBody(`📊 ${q}\n${o.map(x => '• ' + x).join('\n')}`); $('#sheet').close(); },
 });
 const busy = new WeakSet();
 async function guard(el, fn) { if (busy.has(el)) return; busy.add(el); try { await fn(); } catch (e) { toast(explain(e)); } finally { busy.delete(el); } }
@@ -2078,6 +2136,7 @@ if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.get('c') || '')) { stor
 if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.get('m') || '')) { store.set('ouvrir', q.get('m')); if (q.get('ok') && /^[0-9a-f-]{36}$/.test(q.get('a') || '')) store.set('repondre', q.get('a')); history.replaceState(null, '', '/'); }
 if (q.get('p') === '1') { store.set('pause', '1'); history.replaceState(null, '', '/'); }
 if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.get('s') || '')) { store.set('ecran', JSON.stringify({ tab: 'shop', shop: q.get('s') })); history.replaceState(null, '', '/'); }
+if (/^[0-9a-f]{32}$/.test(q.get('g') || '')) { store.set('groupe', q.get('g')); history.replaceState(null, '', '/'); }
 if (q.get('o') === '1') { store.set('ecran', JSON.stringify({ tab: 'myshop' })); history.replaceState(null, '', '/'); }
 if (q.get('error')) { history.replaceState(null, '', '/'); setTimeout(() => toast('La connexion n’a pas abouti, réessayez'), 300); }
 auth(); LOCK.start();
