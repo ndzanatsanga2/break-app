@@ -428,3 +428,48 @@ select set_config('test.uid', :F, false); select pg_temp.ok((select count(*) = 0
 select pg_temp.refuse('select public.place_order(''91000000-0000-4000-8000-000000000001'', 1, ''+22501020304'', ''Abidjan'')', 'commander un article retiré');
 reset role; select pg_temp.ok((select count(*) >= 2 from realtime.messages where event = 'order'), 'client et commerçant prévenus en direct');
 select pg_temp.ok((select count(*) = 0 from public.order_targets(:'ord2')), 'pas de notification pour une commande annulée');
+-- Moments : E et F sont amis, H est ami de E seulement, G est extérieur.
+insert into auth.users values ('b8b8b8b8-1111-4000-8000-000000000008', '{"full_name":"Hana"}');
+\set H8 '''b8b8b8b8-1111-4000-8000-000000000008'''
+\set M1 '''92000000-0000-4000-8000-000000000001'''
+set role authenticated; select set_config('test.uid', :E, false); select public.start_direct(:H8) as ch \gset
+select set_config('test.uid', :H8, false); insert into public.messages (conversation_id, sender_id, body) values (:'ch', :H8, 'Coucou');
+select pg_temp.ok(private.sees(:E) and not private.sees(:F), 'H est ami de E, pas de F');
+select set_config('test.uid', :E, false);
+select pg_temp.ok(private.moment_file(:E || '/' || :M1 || '/93000000-0000-4000-8000-000000000001.jpg', true), 'déposer une photo avant de publier');
+select pg_temp.ok(not private.moment_file(:F || '/' || :M1 || '/93000000-0000-4000-8000-000000000001.jpg', true), 'pas dans le dossier d’un autre');
+insert into public.moments (id, user_id, body, photos) values (:M1, :E, 'Belle journée', array[:E || '/' || :M1 || '/93000000-0000-4000-8000-000000000001.jpg']);
+select pg_temp.ok(not private.moment_file(:E || '/' || :M1 || '/93000000-0000-4000-8000-000000000002.jpg', true), 'plus d’ajout après publication');
+select pg_temp.refuse(format('insert into public.moments (user_id, body) values (%L, ''x'')', :F), 'publier au nom d’un autre');
+select pg_temp.refuse(format('insert into public.moments (user_id, photos) values (%L, array[%L])', :E, :F || '/x/y.jpg'), 'photo hors de son dossier');
+select pg_temp.refuse(format('insert into public.moments (user_id, body) values (%L, ''  '')', :E), 'moment vide');
+select pg_temp.refuse(format('insert into public.moments (user_id, body, created_at) values (%L, ''x'', ''2000-01-01'')', :E), 'falsifier la date');
+select set_config('test.uid', :F, false);
+select pg_temp.ok((select count(*) = 1 from public.moments), 'F voit le moment de son ami');
+select pg_temp.ok(private.moment_file(:E || '/' || :M1 || '/93000000-0000-4000-8000-000000000001.jpg', false), 'F ouvre la photo');
+insert into public.moment_likes (moment_id, user_id) values (:M1, :F);
+select pg_temp.refuse(format('insert into public.moment_likes (moment_id, user_id) values (%L, %L)', :M1, :F), 'aimer deux fois');
+insert into public.moment_comments (moment_id, user_id, body) values (:M1, :F, 'Magnifique');
+select pg_temp.refuse(format('insert into public.moment_comments (moment_id, user_id, body) values (%L, %L, ''x'')', :M1, :E), 'commenter au nom d’un autre');
+delete from public.moments; select pg_temp.ok((select count(*) = 1 from public.moments), 'supprimer le moment d’un ami : sans effet');
+select set_config('test.uid', :H8, false);
+select pg_temp.ok((select count(*) = 1 from public.moments), 'H voit aussi le moment');
+insert into public.moment_comments (moment_id, user_id, body) values (:M1, :H8, 'Super');
+select pg_temp.ok((select count(*) = 1 from public.moment_comments) and (select count(*) = 0 from public.moment_likes), 'H ne voit pas les réactions de F, qu’il ne connaît pas');
+select set_config('test.uid', :F, false); select pg_temp.ok((select count(*) = 1 from public.moment_comments), 'F ne voit pas le commentaire de H');
+select set_config('test.uid', :E, false); select pg_temp.ok((select count(*) = 2 from public.moment_comments) and (select count(*) = 1 from public.moment_likes), 'E voit toutes les réactions');
+select set_config('test.uid', :G, false);
+select pg_temp.ok((select count(*) = 0 from public.moments) and (select count(*) = 0 from public.moment_comments) and (select count(*) = 0 from public.moment_likes), 'G ne voit rien');
+select pg_temp.ok(not private.moment_file(:E || '/' || :M1 || '/93000000-0000-4000-8000-000000000001.jpg', false), 'G n’ouvre pas la photo');
+select pg_temp.refuse(format('insert into public.moment_likes (moment_id, user_id) values (%L, %L)', :M1, :G), 'G aime un moment invisible');
+select pg_temp.refuse(format('insert into public.moment_comments (moment_id, user_id, body) values (%L, %L, ''x'')', :M1, :G), 'G commente un moment invisible');
+select pg_temp.refuse(format('select public.report(''moment'', %L, ''spam'')', :M1), 'G signale un moment invisible');
+select set_config('test.uid', :F, false); select public.report('moment', :M1, 'spam');
+select set_config('test.uid', :E, false); delete from public.moment_comments where user_id = :H8;
+select pg_temp.ok((select count(*) = 1 from public.moment_comments), 'l’auteur retire un commentaire chez lui');
+insert into public.blocks (blocker_id, blocked_id) values (:E, :F);
+select set_config('test.uid', :F, false);
+select pg_temp.ok((select count(*) = 0 from public.moments) and (select count(*) = 0 from public.moment_comments), 'bloqué : F ne voit plus rien');
+select pg_temp.refuse(format('insert into public.moment_comments (moment_id, user_id, body) values (%L, %L, ''x'')', :M1, :F), 'bloqué : F ne commente plus');
+reset role; select pg_temp.ok((select count(*) = 1 from public.reports where kind = 'moment'), 'moment signalé');
+select pg_temp.ok((select count(*) >= 2 from realtime.messages where event = 'moment'), 'auteur prévenu en direct');

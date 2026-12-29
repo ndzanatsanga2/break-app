@@ -158,7 +158,7 @@ navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.boite &&
 // Une session expirée ne peut pas être renouvelée sans réseau : on ouvre quand même la copie de l'appareil.
 setTimeout(() => { if (S.me) return; let uid; try { uid = JSON.parse(localStorage.getItem('sb-' + new URL(CONFIG.url).hostname.split('.')[0] + '-auth-token')).user.id; } catch {} if (uid) fromCache(uid); }, navigator.onLine ? 5000 : 0);
 
-function signedOut() { opening = null; AR.pos = AR.evs = AR.friends = null; Object.assign(SH, { feed: null, orders: null, mine: undefined, prods: null, inbox: null }); ['partage', 'position'].forEach(k => mem.set(k, null)); E2E.reset(); mem.set('appareils', null); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('ck-', 'ck.'))).catch(() => {}); down = false; clearTimeout(dt); clearTimeout(kt); ['cache', 'msg-', 'clair-'].forEach(k => DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound(k, k + '\uffff'))).catch(() => {})); mem.set('contacts', null); mem.set('fonds', null); fondUrls.clear(); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('fond-', 'fond.'))).catch(() => {}); found = null; if (rec) stopRec(false); stopVoice(); ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); if (call) endCall(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
+function signedOut() { opening = null; AR.pos = AR.evs = AR.friends = null; Object.assign(SH, { feed: null, orders: null, mine: undefined, prods: null, inbox: null }); Object.assign(MO, { list: null, at: 0 }); MO.who.clear(); MO.urls.clear(); ['partage', 'position'].forEach(k => mem.set(k, null)); E2E.reset(); mem.set('appareils', null); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('ck-', 'ck.'))).catch(() => {}); down = false; clearTimeout(dt); clearTimeout(kt); ['cache', 'msg-', 'clair-'].forEach(k => DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound(k, k + '\uffff'))).catch(() => {})); mem.set('contacts', null); mem.set('fonds', null); fondUrls.clear(); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('fond-', 'fond.'))).catch(() => {}); found = null; if (rec) stopRec(false); stopVoice(); ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); if (call) endCall(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
 // Lien d'invitation : https://…/?u=identifiant, gardé pendant la connexion.
 const store = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
 function invite() { const e = store.get('ecran'); if (e) { store.set('ecran', null); try { const x = JSON.parse(e); if (x.chat && conv(x.chat)) openChat(x.chat); else if (x.chan) A.chan(x.chan); else if (x.tab !== 'chats') A.tab(x.tab); } catch {} } if (store.get('pause')) { store.set('pause', null); loadPause().then(() => S.pause && sheets.pz()); } const m = store.get('ouvrir'); if (m) { store.set('ouvrir', null); if (store.get('repondre')) loadCalls(); if (conv(m)) return openChat(m); } const c = store.get('canal'); if (c) { store.set('canal', null); return A.chan(c); } const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
@@ -227,6 +227,7 @@ async function listen() {
     .on('broadcast', { event: 'cles' }, () => { E2E.st.clear(); setTimeout(() => S.chat && E2E.state(S.chat).catch(() => {}), 1500); })
     .on('broadcast', { event: 'call' }, () => loadCalls())
     .on('broadcast', { event: 'status' }, () => loadSts())
+    .on('broadcast', { event: 'moment' }, () => S.tab === 'moments' && loadMoms())
     .on('broadcast', { event: 'order' }, () => SHOP_TABS.includes(S.tab) && loadShop())
     .on('broadcast', { event: 'channel' }, ({ payload }) => { loadChans(); if (S.chan === payload.channel_id) loadPosts(S.chan); })
     .subscribe(s => { if (s === 'SUBSCRIBED') catchUp(); });
@@ -254,7 +255,7 @@ function draw() { rail(); list(); pane(); }
 function rail() {
   const nb = { chats: S.convs.filter(c => c.unread > 0 && !c.muted).length, status: groups().filter(g => g.items.some(x => !x.seen)).length + (S.chans || []).filter(c => c.unread > 0).length };
   const u = nb.chats; navigator.setAppBadge?.(u)?.catch(() => {}); document.title = u ? `(${u}) Break` : 'Break';
-  $('#rail').innerHTML = `<div class="logo">${logo()}</div>` + TABS.map(([k, i, l]) => `<button data-a="tab" data-v="${k}" title="${l}" ${S.tab === k || (k === 'status' && S.tab === 'channels') || (k === 'shop' && SHOP_TABS.includes(S.tab)) ? 'aria-current="page"' : ''}>${I(i)}<span>${l}</span>${nb[k] ? `<span class="n" aria-label="${nb[k]} à voir">${nb[k]}</span>` : ''}</button>`).join('') +
+  $('#rail').innerHTML = `<div class="logo">${logo()}</div>` + TABS.map(([k, i, l]) => `<button data-a="tab" data-v="${k}" title="${l}" ${S.tab === k || (k === 'status' && (S.tab === 'channels' || S.tab === 'moments')) || (k === 'shop' && SHOP_TABS.includes(S.tab)) ? 'aria-current="page"' : ''}>${I(i)}<span>${l}</span>${nb[k] ? `<span class="n" aria-label="${nb[k]} à voir">${nb[k]}</span>` : ''}</button>`).join('') +
     `<button class="me" data-a="tab" data-v="settings" title="Profil" ${S.tab === 'settings' ? 'aria-current="page"' : ''}>${av(S.me.name, S.me.avatar_url, S.me.id, 'mini')}<span>Profil</span></button>`;
 }
 function list() {
@@ -265,8 +266,9 @@ function list() {
       [['smartphone', 'devices', 'Mes appareils', 'Clés de chiffrement'], ['book-user', 'contacts', 'Mes contacts', 'Téléphone et Google'], ['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], ['ban', 'blocked', 'Personnes bloquées', S.blocks.length ? S.blocks.length + (S.blocks.length > 1 ? ' personnes' : ' personne') : 'Aucune']],
       [...(S.set.moderator ? [['shield', 'moderation', 'Modération', S.set.open_reports > 0 ? S.set.open_reports + ' à examiner' : 'Rien à examiner']] : []), ['smartphone', 'install', 'Installer Break', 'Sur téléphone, tablette et ordinateur'], ['info', 'about', 'À propos', 'Confidentialité et crédits photo']]].map(g => `<div class="box">${g.map(([i, a, t, d]) => `<button class="it" data-a="${a}"><span class="ib">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub"><span class="cut">${d}</span></span></span></button>`).join('')}</div>`).join('')}
     <div class="box"><button class="it miss" data-a="logout"><span class="ib">${I('log-out')}</span><b>Se déconnecter</b></button></div></div>`);
-  const seg = `<div class="seg act2" role="group" aria-label="Actus">${[['status', 'Statuts'], ['channels', 'Canaux']].map(([k, n]) => `<button data-a="tab" data-v="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('')}</div>`;
+  const seg = `<div class="seg act2" role="group" aria-label="Actus">${[['status', 'Statuts'], ['moments', 'Moments'], ['channels', 'Canaux']].map(([k, n]) => `<button data-a="tab" data-v="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('')}</div>`;
   if (S.tab === 'status') return void ($('#list').innerHTML = h('Actus', ib('type', 'newstory', 'Statut texte') + ib('camera', 'storyfile', 'Photo ou vidéo')) + seg + `<div class="body">${stsHTML()}</div>`);
+  if (S.tab === 'moments') return void ($('#list').innerHTML = h('Actus', ib('plus', 'mnew', 'Publier un moment')) + seg + `<div class="body">${momHTML()}</div>`);
   if (S.tab === 'channels') { $('#list').innerHTML = h('Actus', ib('plus', 'newchan', 'Créer un canal')) + seg + `<div class="find">${I('search')}<input id="cq" type="search" placeholder="Chercher un canal" aria-label="Chercher un canal" value="${esc(S.cq)}"></div><div class="body" id="crows"></div>`; return crows(); }
   if (S.tab === 'around') { $('#list').innerHTML = h('Autour', ib('map', 'armap', 'Voir la carte').replace('"ib"', '"ib only-m"') + ib('calendar-plus', 'evnew', 'Proposer un événement')) + '<div class="body" id="arw"></div>'; return aroundList(); }
   if (SHOP_TABS.includes(S.tab)) return void ($('#list').innerHTML = h('Boutique', S.tab === 'myshop' && SH.mine ? ib('plus', 'pnew', 'Nouvel article') : '') + `<div class="seg act2" role="group" aria-label="Boutique">${[['shop', 'Fil'], ['orders', 'Mes commandes'], ['myshop', 'Ma boutique']].map(([k, n]) => `<button data-a="tab" data-v="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('')}</div><div class="body" id="shw">${shopHTML()}</div>`);
@@ -299,7 +301,7 @@ function pane() {
   const c = S.tab === 'chats' && conv(S.chat), k = S.tab === 'channels' && chanOf(S.chan); $('#app').classList.toggle('open', !!(c || k || (S.tab === 'around' && S.map))); if (S.tab === 'around') return mapPane(); if (AR.map) { AR.map.remove(); AR.map = null; }
   if (k) return chanPane(k);
   if (!c) {
-    const E = { status: ['circle-dashed', 'Un moment, pendant 24 heures', 'Partagez une photo, une vidéo ou quelques mots avec les personnes à qui vous écrivez.', 'newstory', 'Ajouter un statut'], channels: ['radio', 'Faites passer le message', 'Un canal diffuse vos publications à tous ceux qui le suivent.', 'newchan', 'Créer un canal'], calls: ['phone', 'Se voir, même de loin', 'Appelez une personne ou tout un groupe, en audio ou en vidéo.', 'newcall', 'Démarrer un appel'], shop: ['shopping-bag', 'Trouvez votre bonheur', 'Touchez un article pour voir sa fiche et le commander. Le paiement se règle avec le vendeur.', 'pnew', 'Vendre un article'], orders: ['package', 'Suivez vos commandes', 'Le vendeur accepte votre commande, puis la marque livrée.', 'pnew', 'Vendre un article'], myshop: ['package', 'Vendez sur Break', 'Publiez vos articles avec photo et prix en FCFA, puis acceptez les commandes.', 'pnew', 'Ajouter un article'] }[S.tab];
+    const E = { status: ['circle-dashed', 'Un moment, pendant 24 heures', 'Partagez une photo, une vidéo ou quelques mots avec les personnes à qui vous écrivez.', 'newstory', 'Ajouter un statut'], channels: ['radio', 'Faites passer le message', 'Un canal diffuse vos publications à tous ceux qui le suivent.', 'newchan', 'Créer un canal'], moments: ['heart', 'Vos amis, en images', 'Publiez du texte et des photos : seuls vos amis les voient, aiment et commentent.', 'mnew', 'Publier un moment'], calls: ['phone', 'Se voir, même de loin', 'Appelez une personne ou tout un groupe, en audio ou en vidéo.', 'newcall', 'Démarrer un appel'], shop: ['shopping-bag', 'Trouvez votre bonheur', 'Touchez un article pour voir sa fiche et le commander. Le paiement se règle avec le vendeur.', 'pnew', 'Vendre un article'], orders: ['package', 'Suivez vos commandes', 'Le vendeur accepte votre commande, puis la marque livrée.', 'pnew', 'Vendre un article'], myshop: ['package', 'Vendez sur Break', 'Publiez vos articles avec photo et prix en FCFA, puis acceptez les commandes.', 'pnew', 'Ajouter un article'] }[S.tab];
     if (E) return void ($('#pane').innerHTML = `<div class="empty"><span class="big-i">${I(E[0])}</span><h2>${E[1]}</h2><p class="mut">${E[2]}</p><button class="b sm" data-a="${E[3]}">${E[4]}</button></div>`);
     const [i, t, d] = S.tab === 'settings' ? ['smartphone', 'Break, partout avec vous', 'Installez l’application pour la retrouver sur votre écran d’accueil.'] : ['message-circle', 'Choisissez une discussion', 'Ou créez un groupe.'];
     return void ($('#pane').innerHTML = `<div class="empty"><span class="big-i">${I(i)}</span><h2>${t}</h2><p class="mut">${d}</p>${S.tab === 'settings' ? '<button class="b sm" data-a="install">Installer</button>' : '<button class="b sm" data-a="newgroup">Créer un groupe</button>'}</div>`);
@@ -817,7 +819,7 @@ async function loadMe() {
   try { const [set, blocks] = await Promise.all([run(sb.rpc('my_settings')), run(sb.rpc('my_blocks'))]); if (S.me?.id !== who) return; S.set = set[0] || {}; S.blocks = blocks; foot(); if (S.tab === 'settings') list(); } catch {}
 }
 async function modSheet() {
-  const l = await run(sb.rpc('mod_reports')), kind = { user: 'Compte', message: 'Message', channel: 'Canal', post: 'Publication', status: 'Statut', pause: 'Réponse à la pause', event: 'Événement' };
+  const l = await run(sb.rpc('mod_reports')), kind = { user: 'Compte', message: 'Message', channel: 'Canal', post: 'Publication', status: 'Statut', pause: 'Réponse à la pause', event: 'Événement', moment: 'Moment', comment: 'Commentaire' };
   sheet('Modération', l.map(r => `<div class="card" style="background:var(--soft)"><div><b>${kind[r.kind]} de ${esc(r.accused || 'compte supprimé')}</b> <span class="mut">${r.accused_handle ? '@' + esc(r.accused_handle) : ''}</span></div><p>${esc(REASONS.find(x => x[0] === r.reason)?.[1])}${r.details ? ' : ' + esc(r.details) : ''}</p>${r.excerpt ? `<div class="q" style="margin:0;background:var(--bg)">${esc(r.excerpt)}</div>` : ''}<p class="s mut">Signalé par ${esc(r.reporter || 'un ancien membre')}, ${ago(r.created_at).toLowerCase()}.${r.others > 0 ? ` ${r.others} autre${r.others > 1 ? 's' : ''} signalement${r.others > 1 ? 's' : ''} contre cette personne.` : ''}</p>
     <div class="row" style="flex-wrap:wrap">${r.kind !== 'user' ? `<button class="follow" data-a="mod" data-v="${r.id}|supprimer">Supprimer</button>` : ''}${r.accused_id ? `<button class="follow on" style="background:var(--bg)" data-a="mod" data-v="${r.id}|${r.suspended ? 'retablir' : 'suspendre'}">${r.suspended ? 'Rétablir le compte' : 'Suspendre le compte'}</button>` : ''}<button class="follow on" style="background:var(--bg)" data-a="mod" data-v="${r.id}|classer">Classer sans suite</button></div></div>`).join('') || '<p class="mut">Aucun signalement à examiner.</p>');
 }
@@ -1333,7 +1335,7 @@ const A = {
   async evgo(id) { const e = AR.evs.find(x => x.id === id), t = sb.from('event_going'); await run(e.mine ? t.delete().eq('event_id', id).eq('user_id', S.me.id) : t.insert({ event_id: id, user_id: S.me.id })); e.mine = !e.mine; e.going = Number(e.going) + (e.mine ? 1 : -1); navigator.vibrate?.(10); sheets.ev(id); aroundList(); },
   async evdel(id) { await run(sb.from('events').delete().eq('id', id)); AR.evs = AR.evs.filter(x => x.id !== id); $('#sheet').close(); aroundList(); pins(); toast('Événement supprimé'); },
   async evto(x) { const [c, id] = x.split('|'), e = AR.evs.find(y => y.id === id); $('#sheet').close(); S.map = false; openChat(c); $('#txt').value = `${e.title}\n${evDay(e.starts_at)}, ${hm(e.starts_at)}\n${e.place}\nItinéraire : https://www.google.com/maps/dir/?api=1&destination=${e.lat},${e.lon}`; $('#txt').dispatchEvent(new Event('input', { bubbles: true })); },
-  tab(v) { S.map = false; if (v === 'around') setTimeout(openAround, 0); S.tab = v; S.chan = null; if (S.chat) { S.chat = null; stopRoom(); } if (v === 'status') { S.stsFail = false; loadSts(); } if (v === 'channels') { S.chansFail = false; loadChans(); } if (v === 'calls') { S.callsFail = false; loadCalls(); } if (SHOP_TABS.includes(v)) loadShop(); draw(); }, back() { S.map = false; S.chat = S.chan = null; stopRoom(); draw(); },
+  tab(v) { S.map = false; if (v === 'around') setTimeout(openAround, 0); S.tab = v; S.chan = null; if (S.chat) { S.chat = null; stopRoom(); } if (v === 'status') { S.stsFail = false; loadSts(); } if (v === 'moments') loadMoms(); if (v === 'channels') { S.chansFail = false; loadChans(); } if (v === 'calls') { S.callsFail = false; loadCalls(); } if (SHOP_TABS.includes(v)) loadShop(); draw(); }, back() { S.map = false; S.chat = S.chan = null; stopRoom(); draw(); },
   setfond(x) { const [k, v] = x.split('|'), f = fonds(); if (v) f[k] = v; else delete f[k]; if (v !== 'perso') { DB.del('files', 'fond-' + k).catch(() => {}); URL.revokeObjectURL(fondUrls.get(k)); fondUrls.delete(k); } mem.set('fonds', JSON.stringify(f)); A.refond(k); },
   setbulle(x) { const [w, k, v] = x.split('|'), f = fonds(); if (v) f[w + '|' + k] = v; else delete f[w + '|' + k]; mem.set('fonds', JSON.stringify(f)); A.refond(k); },
   refond(k) { hang(); const y = ['#sheet', '#sheet>div'].map(q => $(q)?.scrollTop || 0); sheets.fond(k); ['#sheet', '#sheet>div'].forEach((q, i) => { $(q).scrollTop = y[i]; }); },
@@ -1562,6 +1564,76 @@ Object.assign(F, {
     if (place.length < 3) { toast('Indiquez le lieu de livraison'); return $('#opl').focus(); }
     await run(sb.rpc('place_order', { p_product: $('#opid').value, p_qty: q, p_phone: tel, p_place: place, p_note: $('#ono').value.trim() || null }));
     $('#sheet').close(); toast('Commande envoyée au vendeur'); SH.orders = null; A.tab('orders');
+  },
+});
+/* ---------- Moments : le fil des amis (deux personnes qui se sont écrit). Photos dans l'espace privé « moments », ouvertes par des liens temporaires. ---------- */
+const MO = { list: null, more: false, fail: false, urls: new Map(), at: 0, who: new Map(), pics: [] }, MPAGE = 30;
+const momIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', multiple: true, hidden: true }); document.body.append(momIn);
+async function loadMoms(older) {
+  if (Date.now() - MO.at > 5 * 3600e3) { MO.urls.clear(); MO.at = Date.now(); }  // les liens des photos durent 6 heures
+  try {
+    let q = sb.from('moments').select('id, user_id, body, photos, created_at, moment_likes(user_id), moment_comments(id, user_id, body, created_at)').order('created_at', { ascending: false }).limit(MPAGE);
+    if (older) q = q.lt('created_at', older); const l = await run(q);
+    const ids = [...new Set(l.flatMap(m => [m.user_id, ...m.moment_likes.map(x => x.user_id), ...m.moment_comments.map(x => x.user_id)]))].filter(i => i !== S.me.id && !MO.who.has(i));
+    if (ids.length) (await run(sb.from('profiles').select('id, name, avatar_url').in('id', ids))).forEach(p => MO.who.set(p.id, p));
+    const ps = l.flatMap(m => m.photos).filter(p => !MO.urls.has(p));
+    if (ps.length) (await run(sb.storage.from('moments').createSignedUrls(ps, 6 * 3600))).forEach(x => x.signedUrl && MO.urls.set(x.path, x.signedUrl));
+    MO.list = older ? [...MO.list, ...l] : l; MO.more = l.length === MPAGE; MO.fail = false;
+  } catch { MO.fail = true; }
+  if (S.tab === 'moments') list();
+}
+const momOf = id => MO.list?.find(m => m.id === id), momWho = id => id === S.me.id ? S.me : MO.who.get(id) || { name: 'Membre de Break' };
+function momCard(m) {
+  const p = momWho(m.user_id), mine = m.user_id === S.me.id, L = m.moment_likes, C = [...m.moment_comments].sort((a, b) => a.created_at < b.created_at ? -1 : 1), n = m.photos.length;
+  return `<article class="card mo"><div class="row">${av(p.name, p.avatar_url, m.user_id)}<span class="grow"><b class="cut" style="display:block">${esc(p.name)}</b><span class="s mut">${ago(m.created_at)}</span></span>${mine ? ib('trash-2', 'mdel', 'Supprimer le moment', m.id) : ib('flag', 'signaler', 'Signaler', 'moment|' + m.id)}</div>
+    ${m.body ? `<p class="tx">${linkify(m.body)}</p>` : ''}${n ? `<div class="mph n${Math.min(n, 3)}">${m.photos.map(u => `<img src="${esc(MO.urls.get(u) || '')}" alt="" loading="lazy">`).join('')}</div>` : ''}
+    <div class="row"><button class="like" data-a="mlike" data-v="${m.id}" aria-pressed="${L.some(x => x.user_id === S.me.id)}" aria-label="J’aime">${I('heart')}${L.length ? nf(L.length) : ''}</button><button class="like" data-a="mcom" data-v="${m.id}" aria-label="Commenter">${I('message-circle')}${C.length ? nf(C.length) : ''}</button></div>
+    ${L.length ? `<p class="s mut">Aimé par ${L.map(x => esc(momWho(x.user_id).name)).join(', ')}</p>` : ''}
+    ${C.length ? `<div class="mcs">${C.map(c => `<p class="s"><b>${esc(momWho(c.user_id).name)}</b> ${esc(c.body)} ${c.user_id === S.me.id || mine ? `<button class="lnk" data-a="mcdel" data-v="${c.id}">Retirer</button>` : `<button class="lnk" data-a="signaler" data-v="comment|${c.id}">Signaler</button>`}</p>`).join('')}</div>` : ''}</article>`;
+}
+function momHTML() {
+  if (MO.fail) return '<div class="empty"><p>Moments indisponibles.</p><button class="b sm" data-a="mload">Réessayer</button></div>';
+  if (!MO.list) return '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
+  if (!MO.list.length) return `<div class="empty"><span class="big-i">${I('heart')}</span><h3>Partagez vos moments</h3><p class="mut">Seuls vos amis, les personnes avec qui vous vous êtes écrit, les voient.</p><button class="b sm" data-a="mnew">Publier un moment</button></div>`;
+  return MO.list.map(momCard).join('') + (MO.more ? '<button class="b sm alt more" data-a="mmore">Voir plus</button>' : '');
+}
+function mthumbs() { const o = $('#mth'); if (o) o.innerHTML = MO.pics.map((x, i) => `<span><img src="${x.u}" alt="">${ib('x', 'mdrop', 'Retirer cette photo', i)}</span>`).join('') + (MO.pics.length < 9 ? `<button type="button" class="add" data-a="mpic" aria-label="Ajouter des photos">${I('camera')}<span class="s">Photos</span></button>` : ''); }
+momIn.onchange = () => guard(momIn, async () => {
+  for (const f of [...momIn.files].slice(0, 9 - MO.pics.length)) {
+    const u = URL.createObjectURL(f), i = new Image(); i.src = u;
+    try { await i.decode(); const { b } = await toBlob(i, i.naturalWidth, i.naturalHeight, 1280); MO.pics.push({ b, u: URL.createObjectURL(b) }); mthumbs(); } catch { toast('Image illisible'); } finally { URL.revokeObjectURL(u); }
+  }
+});
+const momFree = () => { MO.pics.forEach(x => URL.revokeObjectURL(x.u)); MO.pics = []; };
+Object.assign(A, {
+  mload: () => { MO.fail = false; MO.list = null; list(); return loadMoms(); },
+  mmore: () => loadMoms(MO.list.at(-1).created_at),
+  mnew() { momFree(); sheet('Nouveau moment', `<form data-f="moment"><label>Texte<textarea id="mtx" rows="4" maxlength="2000" placeholder="Que voulez-vous partager ?"></textarea></label><div class="pth" id="mth"></div><button class="b">Publier</button><p class="s mut">Visible par vos amis : les personnes avec qui vous vous êtes écrit, sauf celles que vous avez bloquées.</p></form>`); mthumbs(); },
+  mpic() { momIn.value = ''; momIn.click(); },
+  mdrop(i) { const [x] = MO.pics.splice(+i, 1); if (x) URL.revokeObjectURL(x.u); mthumbs(); },
+  async mlike(id) {
+    const m = momOf(id); if (!m) return; const on = m.moment_likes.some(x => x.user_id === S.me.id);
+    await run(on ? sb.from('moment_likes').delete().eq('moment_id', id).eq('user_id', S.me.id) : sb.from('moment_likes').insert({ moment_id: id, user_id: S.me.id }));
+    m.moment_likes = on ? m.moment_likes.filter(x => x.user_id !== S.me.id) : [...m.moment_likes, { user_id: S.me.id }]; list();
+  },
+  mcom(id) { sheet('Commenter', `<form data-f="mcomment"><input type="hidden" id="mci" value="${esc(id)}"><label>Commentaire<textarea id="mct" rows="3" maxlength="500"></textarea></label><button class="b">Envoyer</button></form>`); setTimeout(() => $('#mct')?.focus(), 50); },
+  async mcdel(id) { await run(sb.from('moment_comments').delete().eq('id', id)); toast('Commentaire retiré'); loadMoms(); },
+  mdel(id) { sheet('Supprimer le moment ?', `<p class="mut">Il disparaît pour tous vos amis, avec ses photos, ses J’aime et ses commentaires.</p><button class="b miss" data-a="mdelok" data-v="${esc(id)}">Supprimer</button>`); },
+  async mdelok(id) { const m = momOf(id); if (m?.photos.length) await run(sb.storage.from('moments').remove(m.photos)); await run(sb.from('moments').delete().eq('id', id)); $('#sheet').close(); toast('Moment supprimé'); loadMoms(); },
+});
+Object.assign(F, {
+  async moment() {
+    const body = $('#mtx').value.trim() || null, id = crypto.randomUUID(), box = sb.storage.from('moments'), photos = [];
+    if (!body && !MO.pics.length) { toast('Écrivez quelques mots ou ajoutez une photo'); return $('#mtx').focus(); }
+    try {
+      for (const x of MO.pics) { const p = `${S.me.id}/${id}/${crypto.randomUUID()}.jpg`; await run(box.upload(p, x.b, { contentType: 'image/jpeg' })); photos.push(p); }
+      await run(sb.from('moments').insert({ id, user_id: S.me.id, body, photos }));
+    } catch (e) { if (photos.length) box.remove(photos).then(() => {}); throw e; }
+    momFree(); $('#sheet').close(); toast('Moment publié'); loadMoms();
+  },
+  async mcomment() {
+    const body = $('#mct').value.trim(); if (!body) return $('#mct').focus();
+    await run(sb.from('moment_comments').insert({ moment_id: $('#mci').value, user_id: S.me.id, body })); $('#sheet').close(); loadMoms();
   },
 });
 const busy = new WeakSet();
