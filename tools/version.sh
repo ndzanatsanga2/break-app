@@ -9,7 +9,7 @@ shell = '''/ /boot.js /themes.css /themes.js /cle.js /style.css /icons.js /confi
 /img/accueil-m.webp'''.split()
 h = {u: hashlib.sha256(open('.' + (u if u != '/' else '/index.html'), 'rb').read()).hexdigest()[:16] for u in shell}
 s = open('sw.js').read(); s, n = re.subn(r'^const FILES = \{.*?\};', lambda m: 'const FILES = ' + json.dumps(h) + ';', s, flags=re.M); assert n == 1
-open('sw.js', 'w').write(s)
+open('sw.js', 'w', newline='\n').write(s)
 PY
 sed -i "s/^const VERSION = '.*';/const VERSION = '$v';/" sw.js; echo "version $v"
 # Garde-fous pour les anciens iPhone (iOS 16)

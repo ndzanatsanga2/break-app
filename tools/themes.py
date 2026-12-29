@@ -54,6 +54,6 @@ for key, name, h, k in B:
         inner = ';'.join(f'--{n}:{c}' for n, c in v.items()) + f";--meta:{v['mut']};color:{v['ink']}"
         css.append(f'{sel}[data-bme={key}]{{--mine:{bg}}}{sel}[data-bot={key}]{{--other:{bg}}}{sel}[data-bme={key}] .m.me,{sel}[data-bot={key}] .m:not(.me){{{inner}}}')
 assert not bad, '\n'.join(bad)
-open('themes.css', 'w').write('\n'.join(css) + '\n')
-open('themes.js', 'w').write('// Écrit par tools/themes.py\nconst THEMES = ' + json.dumps([[t[0], t[1], t[4] if t[0] != 'minuit' else '#6D5BD0', '#FFFFFF'] for t in T], ensure_ascii=False) + ';\nconst BULLES = ' + json.dumps([[b[0], b[1]] for b in B], ensure_ascii=False) + ';\n')
+open('themes.css', 'w', newline='\n').write('\n'.join(css) + '\n')
+open('themes.js', 'w', newline='\n').write('// Écrit par tools/themes.py\nconst THEMES = ' + json.dumps([[t[0], t[1], t[4] if t[0] != 'minuit' else '#6D5BD0', '#FFFFFF'] for t in T], ensure_ascii=False) + ';\nconst BULLES = ' + json.dumps([[b[0], b[1]] for b in B], ensure_ascii=False) + ';\n')
 print(len(T), 'thèmes lisibles en clair et en sombre')
