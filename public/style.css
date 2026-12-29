@@ -232,3 +232,6 @@ input[type=checkbox]{width:24px;height:24px;accent-color:var(--acc);flex:none;pa
 .rstars{display:flex;gap:6px;font-size:32px}.rstars input{position:absolute;opacity:0;pointer-events:none}.rstars label{display:block;cursor:pointer;color:var(--line)}.rstars label:has(~ label input:checked),.rstars label:has(input:checked){color:#F5A623}.rstars input:focus-visible+span{outline:2px solid var(--acc);border-radius:4px}
 .rst{color:#F5A623;letter-spacing:1px}.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 #shw>.find{margin:8px 12px 0}
+/* Moments : sous-titre, son */
+.tksub{position:absolute;left:12px;right:72px;bottom:38%;margin:0;text-align:center;font-size:17px;font-weight:700;line-height:1.3;color:#fff;text-shadow:0 1px 3px #000,0 0 8px #000a;pointer-events:none;overflow-wrap:anywhere}
+.pth .au{display:flex;gap:4px;align-items:flex-start}.pth .au .add .cut{max-width:72px}

@@ -158,7 +158,7 @@ navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.boite &&
 // Une session expirée ne peut pas être renouvelée sans réseau : on ouvre quand même la copie de l'appareil.
 setTimeout(() => { if (S.me) return; let uid; try { uid = JSON.parse(localStorage.getItem('sb-' + new URL(CONFIG.url).hostname.split('.')[0] + '-auth-token')).user.id; } catch {} if (uid) fromCache(uid); }, navigator.onLine ? 5000 : 0);
 
-function signedOut() { opening = null; AR.pos = AR.evs = AR.friends = null; Object.assign(SH, { feed: null, orders: null, mine: undefined, prods: null, inbox: null }); Object.assign(MO, { list: null, at: 0, scope: 'all', one: null }); FOL.ids = null; Object.assign(OF, { feed: null, list: null }); SH.only = null; MO.who.clear(); MO.urls.clear(); ['partage', 'position'].forEach(k => mem.set(k, null)); E2E.reset(); mem.set('appareils', null); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('ck-', 'ck.'))).catch(() => {}); down = false; clearTimeout(dt); clearTimeout(kt); ['cache', 'msg-', 'clair-'].forEach(k => DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound(k, k + '\uffff'))).catch(() => {})); mem.set('contacts', null); mem.set('fonds', null); fondUrls.clear(); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('fond-', 'fond.'))).catch(() => {}); found = null; if (rec) stopRec(false); stopVoice(); ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); if (call) endCall(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
+function signedOut() { opening = null; AR.pos = AR.evs = AR.friends = null; Object.assign(SH, { feed: null, orders: null, mine: undefined, prods: null, inbox: null }); Object.assign(MO, { list: null, at: 0, scope: 'all', one: null }); FOL.ids = null; Object.assign(OF, { feed: null, list: null }); SH.only = null; MO.who.clear(); MO.urls.clear(); ['partage', 'position'].forEach(k => mem.set(k, null)); E2E.reset(); mem.set('appareils', null); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('ck-', 'ck.'))).catch(() => {}); down = false; clearTimeout(dt); clearTimeout(kt); ['cache', 'msg-', 'clair-'].forEach(k => DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound(k, k + '\uffff'))).catch(() => {})); mem.set('contacts', null); mem.set('fonds', null); fondUrls.clear(); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('fond-', 'fond.'))).catch(() => {}); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('brouillon-', 'brouillon.'))).catch(() => {}); found = null; if (rec) stopRec(false); stopVoice(); ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); if (call) endCall(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
 // Lien d'invitation : https://…/?u=identifiant, gardé pendant la connexion.
 const store = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
 function invite() { const e = store.get('ecran'); if (e) { store.set('ecran', null); try { const x = JSON.parse(e); if (x.chat && conv(x.chat)) openChat(x.chat); else if (x.chan) A.chan(x.chan); else if (x.shop) A.goshop(x.shop); else if (x.tab !== 'chats') A.tab(x.tab); } catch {} } if (store.get('pause')) { store.set('pause', null); loadPause().then(() => S.pause && sheets.pz()); } const m = store.get('ouvrir'); if (m) { store.set('ouvrir', null); if (store.get('repondre')) loadCalls(); if (conv(m)) return openChat(m); } const c = store.get('canal'); if (c) { store.set('canal', null); return A.chan(c); } const g = store.get('groupe'); if (g) { store.set('groupe', null); return A.gjoin(g).catch(e => toast(explain(e))); } const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
@@ -1574,7 +1574,7 @@ Object.assign(F, {
 /* ---------- Moments : fil public plein écran de photos et de vidéos courtes (60 s, 50 Mo), visible de tous les membres sauf en cas de blocage.
    Fichiers dans l'espace privé « moments », ouverts par des liens temporaires. ---------- */
 const MO = { scope: 'all', list: null, more: false, fail: false, busy: false, urls: new Map(), at: 0, who: new Map(), pics: [], vid: null, sound: false, io: null }, MPAGE = 12;
-const MSEL = 'id, user_id, body, photos, video, poster, created_at, moment_likes(user_id), moment_comments(id, user_id, body, created_at)';
+const MSEL = 'id, user_id, body, photos, video, poster, audio, subtitle, created_at, moment_likes(user_id), moment_comments(id, user_id, body, created_at)';
 const VEXT = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov' };
 const momIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/mp4,video/webm,video/quicktime', multiple: true, hidden: true }); document.body.append(momIn);
 async function momFetch(older, one) {
@@ -1582,7 +1582,7 @@ async function momFetch(older, one) {
   let q = sb.from('moments').select(MSEL).order('created_at', { ascending: false }).limit(MPAGE); if (older) q = q.lt('created_at', older); if (one) q = q.eq('id', one); else if (MO.scope === 'subs') { const f = await myFollows(); if (!f.length) return []; q = q.in('user_id', f); }
   const l = await run(q), ids = [...new Set(l.flatMap(m => [m.user_id, ...m.moment_likes.map(x => x.user_id), ...m.moment_comments.map(x => x.user_id)]))].filter(i => i !== S.me.id && !MO.who.has(i));
   if (ids.length) (await run(sb.rpc('public_names', { p_ids: ids }))).forEach(p => MO.who.set(p.id, p));
-  const ps = l.flatMap(m => [...m.photos, m.video, m.poster]).filter(p => p && !MO.urls.has(p));
+  const ps = l.flatMap(m => [...m.photos, m.video, m.poster, m.audio]).filter(p => p && !MO.urls.has(p));
   if (ps.length) (await run(sb.storage.from('moments').createSignedUrls(ps, 6 * 3600))).forEach(x => x.signedUrl && MO.urls.set(x.path, x.signedUrl));
   return l;
 }
@@ -1602,11 +1602,11 @@ function momCard(m) {
   const p = momWho(m.user_id), mine = m.user_id === S.me.id, L = m.moment_likes, n = m.moment_comments.length, txt = !m.video && !m.photos.length;
   const media = m.video ? `<video src="${murl(m.video)}" poster="${murl(m.poster)}" loop playsinline muted preload="${eco() ? 'none' : 'metadata'}" data-a="mplay" data-v="${m.id}"></video>`
     : m.photos.length ? `<div class="tkp">${m.photos.map(u => `<img src="${murl(u)}" alt="" loading="lazy">`).join('')}</div>${m.photos.length > 1 ? `<span class="tkn">${m.photos.length} photos</span>` : ''}` : `<div class="tkt">${linkify(m.body)}</div>`;
-  return `<article class="tk" data-id="${m.id}"><div class="tkm">${media}</div>
+  return `<article class="tk" data-id="${m.id}"><div class="tkm">${media}</div>${m.audio ? `<audio src="${murl(m.audio)}" loop preload="${eco() ? 'none' : 'metadata'}"></audio>` : ''}${m.subtitle ? `<p class="tksub">${esc(m.subtitle)}</p>` : ''}
     <div class="tki"><div class="row"><button class="row tkw" data-a="prof" data-v="${m.user_id}">${av(p.name, p.avatar_url, m.user_id, 'mini')}<b class="cut">${esc(p.name)}</b></button><span class="s">${ago(m.created_at)}</span></div>${m.body && !txt ? `<p>${linkify(m.body)}</p>` : ''}</div>
     <div class="tkb"><button class="tkl" data-a="mlike" data-v="${m.id}" aria-pressed="${L.some(x => x.user_id === S.me.id)}" aria-label="J’aime">${I('heart')}<span>${L.length ? nf(L.length) : ''}</span></button>
     <button class="tkc" data-a="mcom" data-v="${m.id}" aria-label="Commentaires">${I('message-circle')}<span>${n ? nf(n) : ''}</span></button>
-    ${m.video ? `<button class="tks" data-a="msound" aria-label="Activer ou couper le son">${I(MO.sound ? 'volume-2' : 'volume-x')}</button>` : ''}
+    ${m.video || m.audio ? `<button class="tks" data-a="msound" aria-label="Activer ou couper le son">${I(MO.sound ? 'volume-2' : 'volume-x')}</button>` : ''}
     ${mine ? `<button data-a="mdel" data-v="${m.id}" aria-label="Supprimer le moment">${I('trash-2')}</button>` : `<button data-a="signaler" data-v="moment|${m.id}" aria-label="Signaler">${I('flag')}</button>`}</div></article>`;
 }
 function momHTML() {
@@ -1619,20 +1619,21 @@ function momHTML() {
 // Lance la vidéo visible, arrête les autres, et charge la suite avant d'arriver au bout.
 function momWatch() {
   const o = $('#tok'); if (!o) return; if (MO.io?.root !== o) { MO.io?.disconnect(); MO.io = new IntersectionObserver(es => es.forEach(e => {
-    const v = e.target.querySelector('video'); if (v) { if (e.isIntersecting && !eco()) { v.muted = !MO.sound; v.play().catch(() => {}); } else if (!e.isIntersecting) v.pause(); }
+    const v = e.target.querySelector('video'), au = e.target.querySelector('audio'); if (e.isIntersecting && !eco()) { if (v) { v.muted = !!au || !MO.sound; v.play().catch(() => {}); } if (au) { au.muted = !MO.sound; au.play().catch(() => {}); } } else if (!e.isIntersecting) { v?.pause(); au?.pause(); }
     if (e.isIntersecting) { const k = [...o.children].indexOf(e.target); if (k >= o.children.length - 3) loadMoms(MO.list.at(-1)?.created_at); }
   }), { root: o, threshold: .6 }); }
   o.querySelectorAll('.tk:not([data-w])').forEach(a => { a.dataset.w = 1; MO.io.observe(a); });
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) document.querySelectorAll('#tok video').forEach(v => v.pause()); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) document.querySelectorAll('#tok video, #tok audio').forEach(v => v.pause()); });
 function momPatch() {
   document.querySelectorAll('#tok .tk').forEach(a => { const m = momOf(a.dataset.id); if (!m) return; const l = a.querySelector('.tkl');
     l.setAttribute('aria-pressed', m.moment_likes.some(x => x.user_id === S.me.id)); l.querySelector('span').textContent = m.moment_likes.length ? nf(m.moment_likes.length) : '';
     a.querySelector('.tkc span').textContent = m.moment_comments.length ? nf(m.moment_comments.length) : ''; });
 }
 function mthumbs() {
-  const o = $('#mth'); if (!o) return;
+  const o = $('#mth'), lt = $('#mlo'); if (lt) lt.hidden = !MO.vid; if (lt && MO.vid && !lt.dataset.set) { lt.dataset.set = 1; $('#mlt').checked = eco() || MO.vid.f.size > 15 * 1024 ** 2; } if (!o) return;
   o.innerHTML = (MO.vid ? `<span><img src="${MO.vid.u}" alt=""><i class="tkv">${I('play')}</i>${ib('x', 'mdrop', 'Retirer la vidéo', 'v')}</span>` : MO.pics.map((x, i) => `<span><img src="${x.u}" alt="">${ib('x', 'mdrop', 'Retirer cette photo', i)}</span>`).join(''))
+    + (MO.vid || MO.pics.length ? `<span class="au"><button type="button" class="add" data-a="maud" aria-label="Choisir un son">${I('volume-2')}<span class="s cut">${MO.aud ? esc(MO.aud.f.name.slice(0, 16)) : 'Son'}</span></button>${MO.aud ? ib('x', 'mdrop', 'Retirer le son, garder le son d’origine', 'a') : ''}</span>` : '')
     + (!MO.vid && MO.pics.length < 9 ? `<button type="button" class="add" data-a="mpic" aria-label="Ajouter des photos ou une vidéo">${I('camera')}<span class="s">${MO.pics.length ? 'Photos' : 'Photo ou vidéo'}</span></button>` : '');
 }
 const vlen = f => new Promise(ok => { const v = document.createElement('video'), u = URL.createObjectURL(f); v.preload = 'metadata'; v.onloadedmetadata = () => { ok(v.duration); URL.revokeObjectURL(u); }; v.onerror = () => { ok(NaN); URL.revokeObjectURL(u); }; v.src = u; });
@@ -1649,22 +1650,55 @@ momIn.onchange = () => guard(momIn, async () => {
     try { await i.decode(); const { b } = await toBlob(i, i.naturalWidth, i.naturalHeight, 1280); MO.pics.push({ b, u: URL.createObjectURL(b) }); mthumbs(); } catch { toast('Image illisible'); } finally { URL.revokeObjectURL(u); }
   }
 });
-const momFree = () => { MO.pics.forEach(x => URL.revokeObjectURL(x.u)); MO.pics = []; if (MO.vid) URL.revokeObjectURL(MO.vid.u); MO.vid = null; };
+const momFree = () => { MO.pics.forEach(x => URL.revokeObjectURL(x.u)); MO.pics = []; if (MO.vid) URL.revokeObjectURL(MO.vid.u); MO.vid = null; MO.aud = null; };
 function momComments(id) {
   const m = momOf(id); if (!m) return; const C = [...m.moment_comments].sort((a, b) => a.created_at < b.created_at ? -1 : 1), mine = m.user_id === S.me.id;
   sheet(`Commentaires${C.length ? ' · ' + C.length : ''}`, `${C.length ? `<div class="mcs">${C.map(c => `<p class="s"><b>${esc(momWho(c.user_id).name)}</b> ${esc(c.body)} ${c.user_id === S.me.id || mine ? `<button class="lnk" data-a="mcdel" data-v="${c.id}|${id}">Retirer</button>` : `<button class="lnk" data-a="signaler" data-v="comment|${c.id}">Signaler</button>`}</p>`).join('')}</div>` : '<p class="mut">Aucun commentaire pour l’instant.</p>'}
     <form data-f="mcomment"><input type="hidden" id="mci" value="${esc(id)}"><label>Votre commentaire<textarea id="mct" rows="2" maxlength="500"></textarea></label><button class="b">Envoyer</button></form>`);
 }
+/* ---------- Moments : son choisi, brouillon, vidéo allégée ---------- */
+const AEXT = { 'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/x-m4a': 'm4a', 'audio/aac': 'aac', 'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/x-wav': 'wav', 'audio/webm': 'weba' }, AFROM = { mp3: 'audio/mpeg', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', wav: 'audio/wav' };
+const audIn = Object.assign(document.createElement('input'), { type: 'file', accept: Object.keys(AEXT).join(',') + ',.mp3,.m4a,.aac,.ogg,.wav', hidden: true }); document.body.append(audIn);
+audIn.onchange = () => { const f = audIn.files[0]; if (!f) return; const t = AEXT[f.type] ? f.type : AFROM[f.name.split('.').pop().toLowerCase()];
+  if (!t) return toast('Format de son non pris en charge : MP3, M4A, AAC, OGG ou WAV'); if (f.size > 10 * 1024 ** 2) return toast('Son trop lourd : 10 Mo au plus'); MO.aud = { f, t }; mthumbs(); };
+const draftKey = () => 'brouillon-' + S.me.id;
+// À la fermeture du formulaire sans publier : le brouillon (texte, photos, vidéo, son) reste sur cet appareil.
+function momDraft() {
+  if (MO.sent || !$('#mtx')) return; const body = $('#mtx').value, sub = $('#mst')?.value || '';
+  if (!body.trim() && !sub.trim() && !MO.pics.length && !MO.vid) return void DB.del('files', draftKey()).catch(() => {});
+  DB.put('files', { id: draftKey(), body, sub, pics: MO.pics.map(x => x.b), vid: MO.vid?.f || null, vb: MO.vid?.b || null, aud: MO.aud || null }).then(() => toast('Brouillon gardé sur cet appareil')).catch(() => {});
+}
+// Allège une vidéo (720 pixels sur le petit côté, environ 1,5 Mbit/s) en la rejouant ici ; en cas d'échec, l'originale part.
+async function shrink(f, onp) {
+  const type = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => window.MediaRecorder?.isTypeSupported?.(t)), cv = document.createElement('canvas');
+  if (!type || !cv.captureStream || !window.AudioContext) return null;
+  const v = document.createElement('video'), u = URL.createObjectURL(f); let ac;
+  v.playsInline = true; v.style.cssText = 'position:fixed;width:2px;height:2px;opacity:0;pointer-events:none'; v.src = u; document.body.append(v);
+  try {
+    await new Promise((ok, no) => { v.onloadedmetadata = ok; v.onerror = no; });
+    const k = Math.min(1, 720 / Math.min(v.videoWidth, v.videoHeight)); if (k === 1 && f.size < 8 * 1024 ** 2) return null;
+    cv.width = Math.round(v.videoWidth * k / 2) * 2; cv.height = Math.round(v.videoHeight * k / 2) * 2;
+    const g = cv.getContext('2d'), st = cv.captureStream(30); ac = new AudioContext(); const dst = ac.createMediaStreamDestination(); ac.createMediaElementSource(v).connect(dst); dst.stream.getAudioTracks().forEach(t => st.addTrack(t));
+    const r = new MediaRecorder(st, { mimeType: type, videoBitsPerSecond: 1.5e6, audioBitsPerSecond: 96e3 }), parts = [], stop = new Promise(ok => { r.onstop = ok; }); r.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+    let on = true; const draw = () => { if (!on) return; g.drawImage(v, 0, 0, cv.width, cv.height); onp?.(v.currentTime / v.duration); v.requestVideoFrameCallback ? v.requestVideoFrameCallback(draw) : requestAnimationFrame(draw); };
+    const end = new Promise(ok => { v.onended = ok; }); r.start(1000); await v.play(); draw(); await end; on = false; r.stop(); await stop;
+    const b = new Blob(parts, { type: type.split(';')[0] }); return b.size > 1000 && b.size < f.size * .9 ? b : null;
+  } catch { return null; } finally { ac?.close().catch(() => {}); v.remove(); URL.revokeObjectURL(u); }
+}
 Object.assign(A, {
   mload: () => { MO.fail = false; MO.list = null; list(); return loadMoms(); },
-  mnew() { momFree(); sheet('Nouveau moment', `<form data-f="moment"><div class="pth" id="mth"></div><label>Texte<textarea id="mtx" rows="3" maxlength="2000" placeholder="Une légende, ou quelques mots"></textarea></label><button class="b">Publier</button><p class="s mut">Visible de tous les membres de Break, sauf des personnes que vous avez bloquées. Vidéo : 60 secondes et 50 Mo au plus.</p></form>`); mthumbs(); },
+  async mnew() { momFree(); MO.sent = false; const d = await DB.get('files', draftKey()).catch(() => null);
+    if (d) { MO.pics = (d.pics || []).map(b => ({ b, u: URL.createObjectURL(b) })); if (d.vid && d.vb) MO.vid = { f: d.vid, b: d.vb, u: URL.createObjectURL(d.vb) }; MO.aud = d.aud || null; }
+    sheet('Nouveau moment', `<form data-f="moment">${d ? '<p class="s mut">Brouillon repris. <button type="button" class="lnk" data-a="mdraftdel">Effacer le brouillon</button></p>' : ''}<div class="pth" id="mth"></div><label>Texte<textarea id="mtx" rows="3" maxlength="2000" placeholder="Une légende, ou quelques mots">${esc(d?.body || '')}</textarea></label><label>Sous-titre sur l’image<input id="mst" maxlength="150" placeholder="Facultatif, affiché sur la photo ou la vidéo" value="${esc(d?.sub || '')}"></label><label class="row" id="mlo" hidden><input id="mlt" type="checkbox"><span class="grow">Alléger la vidéo avant l’envoi<span class="s mut" style="display:block">Moins de données, en 720p. Cela prend la durée de la vidéo.</span></span></label><button class="b">Publier</button><p class="s mut">Visible de tous les membres de Break, sauf des personnes que vous avez bloquées. Vidéo : 60 secondes et 50 Mo au plus. Son : le vôtre, ou celui de la vidéo.</p></form>`); mthumbs(); $('#sheet').addEventListener('close', momDraft, { once: true }); },
+  async mdraftdel() { await DB.del('files', draftKey()).catch(() => {}); momFree(); MO.sent = true; $('#sheet').close(); toast('Brouillon effacé'); },
   mpic() { momIn.value = ''; momIn.click(); },
-  mdrop(i) { if (i === 'v') { URL.revokeObjectURL(MO.vid.u); MO.vid = null; } else { const [x] = MO.pics.splice(+i, 1); if (x) URL.revokeObjectURL(x.u); } mthumbs(); },
-  mplay(id) { const v = $(`#tok [data-id="${id}"] video`); if (v) { v.muted = !MO.sound; v.paused ? v.play().catch(() => {}) : v.pause(); } },
+  maud() { audIn.value = ''; audIn.click(); },
+  mdrop(i) { if (i === 'a') { MO.aud = null; return mthumbs(); } if (i === 'v') { URL.revokeObjectURL(MO.vid.u); MO.vid = null; } else { const [x] = MO.pics.splice(+i, 1); if (x) URL.revokeObjectURL(x.u); } mthumbs(); },
+  mplay(id) { const a = $(`#tok [data-id="${id}"]`), v = a?.querySelector('video'), au = a?.querySelector('audio'); if (!v) return; const go = v.paused; v.muted = !!au || !MO.sound; go ? v.play().catch(() => {}) : v.pause(); if (au) { au.muted = !MO.sound; go ? au.play().catch(() => {}) : au.pause(); } },
   eco() { const r = ([k, n], d) => `<button class="it" data-a="ecoset" data-v="${k}" aria-pressed="${k === ecoMode()}"><div class="grow"><b>${n}</b><div class="s mut">${d}</div></div>${k === ecoMode() ? I('check') : ''}</button>`;
     sheet('Économie de données', `<p class="mut">Les vidéos ne se lancent plus seules et ne se chargent qu’au toucher ; Break ne prépare plus les discussions ni les appels à l’avance.</p>${r(['auto', ECO.auto], 'Quand le téléphone économise ses données, ou sur réseau mobile ou lent')}${r(['on', ECO.on], 'Sur tous les réseaux')}${r(['off', ECO.off], 'Jamais, même sur réseau mobile')}`); },
   ecoset(k) { mem.set('eco', k === 'auto' ? null : k); A.eco(); if (S.tab === 'settings') list(); },
-  msound() { MO.sound = !MO.sound; document.querySelectorAll('#tok video').forEach(v => { v.muted = !MO.sound; }); document.querySelectorAll('#tok .tks').forEach(b => { b.innerHTML = I(MO.sound ? 'volume-2' : 'volume-x'); }); },
+  msound() { MO.sound = !MO.sound; document.querySelectorAll('#tok video').forEach(v => { v.muted = !!v.closest('.tk').querySelector('audio') || !MO.sound; }); document.querySelectorAll('#tok audio').forEach(a => { a.muted = !MO.sound; const t = a.closest('.tk').getBoundingClientRect().top; if (MO.sound && t > -50 && t < innerHeight / 2) a.play().catch(() => {}); }); document.querySelectorAll('#tok .tks').forEach(b => { b.innerHTML = I(MO.sound ? 'volume-2' : 'volume-x'); }); },
   async mlike(id) {
     const m = momOf(id); if (!m) return; const on = m.moment_likes.some(x => x.user_id === S.me.id);
     await run(on ? sb.from('moment_likes').delete().eq('moment_id', id).eq('user_id', S.me.id) : sb.from('moment_likes').insert({ moment_id: id, user_id: S.me.id }));
@@ -1674,21 +1708,23 @@ Object.assign(A, {
   async mcdel(v) { const [c, id] = v.split('|'); await run(sb.from('moment_comments').delete().eq('id', c)); const m = momOf(id); if (m) m.moment_comments = m.moment_comments.filter(x => x.id !== c); momPatch(); momComments(id); },
   mdel(id) { sheet('Supprimer le moment ?', `<p class="mut">Il disparaît pour tout le monde, avec ses photos ou sa vidéo, ses J’aime et ses commentaires.</p><button class="b miss" data-a="mdelok" data-v="${esc(id)}">Supprimer</button>`); },
   async mdelok(id) {
-    const m = momOf(id), f = m ? [...m.photos, m.video, m.poster].filter(Boolean) : []; if (f.length) await run(sb.storage.from('moments').remove(f));
+    const m = momOf(id), f = m ? [...m.photos, m.video, m.poster, m.audio].filter(Boolean) : []; if (f.length) await run(sb.storage.from('moments').remove(f));
     await run(sb.from('moments').delete().eq('id', id)); $('#sheet').close(); toast('Moment supprimé'); MO.list = MO.list?.filter(x => x.id !== id); $(`#tok [data-id="${id}"]`)?.remove();
   },
 });
 Object.assign(F, {
   async moment() {
-    const body = $('#mtx').value.trim() || null, id = crypto.randomUUID(), box = sb.storage.from('moments'), sent = [], up = async (b, ext, type) => { const p = `${S.me.id}/${id}/${crypto.randomUUID()}.${ext}`; await run(box.upload(p, b, { contentType: type })); sent.push(p); return p; };
+    const body = $('#mtx').value.trim() || null, subtitle = $('#mst').value.trim() || null, light = MO.vid && $('#mlt').checked, btn = $('[data-f=moment] .b'), id = crypto.randomUUID(), box = sb.storage.from('moments'), sent = [], up = async (b, ext, type) => { const p = `${S.me.id}/${id}/${crypto.randomUUID()}.${ext}`; await run(box.upload(p, b, { contentType: type })); sent.push(p); return p; };
     if (!body && !MO.pics.length && !MO.vid) { toast('Ajoutez une photo, une vidéo ou quelques mots'); return $('#mtx').focus(); }
+    let vf = MO.vid?.f; if (light) { const s = await shrink(vf, x => { btn.textContent = `Allègement de la vidéo… ${Math.round(x * 100)} %`; }); btn.textContent = 'Publier'; if (s) vf = s; }
     try {
-      let row = { id, user_id: S.me.id, body, photos: [] };
-      if (MO.vid) { toast('Envoi de la vidéo…'); const poster = await up(MO.vid.b, 'jpg', 'image/jpeg'), video = await up(MO.vid.f, VEXT[MO.vid.f.type], MO.vid.f.type); row = { ...row, video, poster }; }
+      let row = { id, user_id: S.me.id, body, subtitle, photos: [] };
+      if (MO.vid) { toast('Envoi de la vidéo…'); const poster = await up(MO.vid.b, 'jpg', 'image/jpeg'), vt = vf.type.split(';')[0], video = await up(vf, VEXT[vt], vt); row = { ...row, video, poster }; }
       else for (const x of MO.pics) row.photos.push(await up(x.b, 'jpg', 'image/jpeg'));
+      if (MO.aud) row.audio = await up(MO.aud.f, AEXT[MO.aud.t], MO.aud.t);
       await run(sb.from('moments').insert(row));
     } catch (e) { if (sent.length) box.remove(sent).then(() => {}); throw e; }
-    momFree(); $('#sheet').close(); toast('Moment publié'); MO.list = null; list(); loadMoms();
+    MO.sent = true; DB.del('files', draftKey()).catch(() => {}); momFree(); $('#sheet').close(); toast('Moment publié'); MO.list = null; list(); loadMoms();
   },
   async mcomment() {
     const body = $('#mct').value.trim(), id = $('#mci').value; if (!body) return $('#mct').focus();

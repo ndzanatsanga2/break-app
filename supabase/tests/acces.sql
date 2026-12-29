@@ -652,3 +652,11 @@ select pg_temp.refuse(format('select public.review_order(%L, 1)', :'ord4'), 'not
 select set_config('test.uid', :C, false); delete from public.reviews where order_id = :'ord4';
 select pg_temp.ok((select count(*) = 0 from public.reviews), 'le client retire son avis');
 reset role;
+-- Moments : son et sous-titre
+set role authenticated; select set_config('test.uid', :E, false);
+insert into public.moments (id, user_id, video, poster, audio, subtitle) values ('92000000-0000-4000-8000-000000000009', :E, :E || '/92000000-0000-4000-8000-000000000009/93000000-0000-4000-8000-000000000011.mp4', :E || '/92000000-0000-4000-8000-000000000009/93000000-0000-4000-8000-000000000012.jpg', :E || '/92000000-0000-4000-8000-000000000009/93000000-0000-4000-8000-000000000013.m4a', 'Coucher de soleil à Assinie');
+select pg_temp.refuse(format('insert into public.moments (user_id, body, audio) values (%L, ''Juste du son'', %L)', :E, :E || '/x/y.mp3'), 'un son sans photo ni vidéo');
+select pg_temp.refuse(format('insert into public.moments (id, user_id, photos, audio) values (''92000000-0000-4000-8000-000000000010'', %L, array[%L], %L)', :E, :E || '/92000000-0000-4000-8000-000000000010/93000000-0000-4000-8000-000000000014.jpg', :E || '/92000000-0000-4000-8000-000000000010/93000000-0000-4000-8000-000000000015.exe'), 'un son au format refusé');
+select set_config('test.uid', :F, false);
+select pg_temp.ok(private.moment_file(:E || '/92000000-0000-4000-8000-000000000009/93000000-0000-4000-8000-000000000013.m4a', false), 'F écoute le son du moment');
+reset role;
