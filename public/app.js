@@ -260,7 +260,7 @@ function rail() {
 }
 function list() {
   const h = (t, b = '') => `<div class="head"><h2>${t}</h2>${b}</div><p class="net" role="status" ${down ? '' : 'hidden'}>Hors connexion. Vos messages partiront au retour du réseau.</p>`;
-  if (S.tab === 'chats') { $('#list').innerHTML = h('Discussions', ib('layout-grid', 'mps', 'Mini-programmes') + ib('plus', 'new', 'Nouvelle discussion')) + `<div class="find">${I('search')}<input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher" value="${esc(S.q)}"></div><div class="body"><div id="pz"></div><div class="chips">${[['all', 'Toutes'], ['new', 'Non lues'], ['grp', 'Groupes']].map(([k, l]) => `<button data-a="filter" data-v="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join('')}</div><div id="nudge"></div><div id="rows"></div></div>`; nudge(); pauseCard(); return rows(); }
+  if (S.tab === 'chats') { $('#list').innerHTML = h('Discussions', ib('search', 'gfind', 'Rechercher dans Break') + ib('layout-grid', 'mps', 'Mini-programmes') + ib('plus', 'new', 'Nouvelle discussion')) + `<div class="find">${I('search')}<input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher" value="${esc(S.q)}"></div><div class="body"><div id="pz"></div><div class="chips">${[['all', 'Toutes'], ['new', 'Non lues'], ['grp', 'Groupes']].map(([k, l]) => `<button data-a="filter" data-v="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join('')}</div><div id="nudge"></div><div id="rows"></div></div>`; nudge(); pauseCard(); return rows(); }
   if (S.tab === 'settings') return void ($('#list').innerHTML = h('Profil') + `<div class="body"><button class="it" data-a="edit">${av(S.me.name, S.me.avatar_url, S.me.id, 'av xl')}<span class="grow"><b class="cut" style="display:block;font-size:20px">${esc(S.me.name)}</b><span class="sub">@${esc(S.me.handle)}</span>${S.me.about ? `<span class="s" style="display:block">${esc(S.me.about)}</span>` : ''}</span>${I('chevron-right')}</button>
     ${[[['palette', 'look', 'Apparence', THEMES.find(t => t[0] === (mem.get('theme') || 'majorelle'))?.[1] || ''], [pushed() ? 'bell' : 'bell-off', 'notif', 'Notifications', pushed() ? 'Activées sur cet appareil' : 'Désactivées sur cet appareil'], ['lock', 'verrou', 'Verrouiller Break', LOCK.cfg() ? (LOCK.cfg().bio ? 'Activé, avec empreinte ou visage' : 'Activé') : 'Code, mot de passe, empreinte ou visage'], ['gauge', 'eco', 'Économie de données', ECO[ecoMode()] + (eco() ? ' · active' : '')]],
       [['smartphone', 'devices', 'Mes appareils', 'Clés de chiffrement'], ['book-user', 'contacts', 'Mes contacts', 'Téléphone et Google'], ['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], ['ban', 'blocked', 'Personnes bloquées', S.blocks.length ? S.blocks.length + (S.blocks.length > 1 ? ' personnes' : ' personne') : 'Aucune']],
@@ -1339,7 +1339,7 @@ const A = {
   async evgo(id) { const e = AR.evs.find(x => x.id === id), t = sb.from('event_going'); await run(e.mine ? t.delete().eq('event_id', id).eq('user_id', S.me.id) : t.insert({ event_id: id, user_id: S.me.id })); e.mine = !e.mine; e.going = Number(e.going) + (e.mine ? 1 : -1); navigator.vibrate?.(10); sheets.ev(id); aroundList(); },
   async evdel(id) { await run(sb.from('events').delete().eq('id', id)); AR.evs = AR.evs.filter(x => x.id !== id); $('#sheet').close(); aroundList(); pins(); toast('Événement supprimé'); },
   async evto(x) { const [c, id] = x.split('|'), e = AR.evs.find(y => y.id === id); $('#sheet').close(); S.map = false; openChat(c); $('#txt').value = `${e.title}\n${evDay(e.starts_at)}, ${hm(e.starts_at)}\n${e.place}\nItinéraire : https://www.google.com/maps/dir/?api=1&destination=${e.lat},${e.lon}`; $('#txt').dispatchEvent(new Event('input', { bubbles: true })); },
-  tab(v) { S.map = false; if (v === 'around') setTimeout(openAround, 0); S.tab = v; S.chan = null; if (S.chat) { S.chat = null; stopRoom(); } if (v === 'status') { S.stsFail = false; loadSts(); } if (v === 'moments') loadMoms(); if (v === 'officials') loadOfc(); if (!SHOP_TABS.includes(v)) SH.only = null; if (v === 'channels') { S.chansFail = false; loadChans(); } if (v === 'calls') { S.callsFail = false; loadCalls(); } if (SHOP_TABS.includes(v)) loadShop(); draw(); }, back() { S.map = false; S.chat = S.chan = null; stopRoom(); draw(); },
+  tab(v) { S.map = false; if (v === 'around') setTimeout(openAround, 0); S.tab = v; S.chan = null; if (S.chat) { S.chat = null; stopRoom(); } if (v === 'status') { S.stsFail = false; loadSts(); } if (v === 'moments') loadMoms(); if (v === 'officials') loadOfc(); if (!SHOP_TABS.includes(v)) SH.only = null; if (v !== 'moments') MO.one = null; if (v === 'channels') { S.chansFail = false; loadChans(); } if (v === 'calls') { S.callsFail = false; loadCalls(); } if (SHOP_TABS.includes(v)) loadShop(); draw(); }, back() { S.map = false; S.chat = S.chan = null; stopRoom(); draw(); },
   setfond(x) { const [k, v] = x.split('|'), f = fonds(); if (v) f[k] = v; else delete f[k]; if (v !== 'perso') { DB.del('files', 'fond-' + k).catch(() => {}); URL.revokeObjectURL(fondUrls.get(k)); fondUrls.delete(k); } mem.set('fonds', JSON.stringify(f)); A.refond(k); },
   setbulle(x) { const [w, k, v] = x.split('|'), f = fonds(); if (v) f[w + '|' + k] = v; else delete f[w + '|' + k]; mem.set('fonds', JSON.stringify(f)); A.refond(k); },
   refond(k) { hang(); const y = ['#sheet', '#sheet>div'].map(q => $(q)?.scrollTop || 0); sheets.fond(k); ['#sheet', '#sheet>div'].forEach((q, i) => { $(q).scrollTop = y[i]; }); },
@@ -1576,9 +1576,9 @@ const MO = { list: null, more: false, fail: false, busy: false, urls: new Map(),
 const MSEL = 'id, user_id, body, photos, video, poster, created_at, moment_likes(user_id), moment_comments(id, user_id, body, created_at)';
 const VEXT = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov' };
 const momIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/mp4,video/webm,video/quicktime', multiple: true, hidden: true }); document.body.append(momIn);
-async function momFetch(older) {
+async function momFetch(older, one) {
   if (Date.now() - MO.at > 5 * 3600e3) { MO.urls.clear(); MO.at = Date.now(); }  // les liens des fichiers durent 6 heures
-  let q = sb.from('moments').select(MSEL).order('created_at', { ascending: false }).limit(MPAGE); if (older) q = q.lt('created_at', older);
+  let q = sb.from('moments').select(MSEL).order('created_at', { ascending: false }).limit(MPAGE); if (older) q = q.lt('created_at', older); if (one) q = q.eq('id', one);
   const l = await run(q), ids = [...new Set(l.flatMap(m => [m.user_id, ...m.moment_likes.map(x => x.user_id), ...m.moment_comments.map(x => x.user_id)]))].filter(i => i !== S.me.id && !MO.who.has(i));
   if (ids.length) (await run(sb.from('profiles').select('id, name, avatar_url').in('id', ids))).forEach(p => MO.who.set(p.id, p));
   const ps = l.flatMap(m => [...m.photos, m.video, m.poster]).filter(p => p && !MO.urls.has(p));
@@ -1588,11 +1588,11 @@ async function momFetch(older) {
 async function loadMoms(older) {
   if (older && (MO.busy || !MO.more)) return; MO.busy = true;
   try {
-    const l = await momFetch(older), o = $('#tok');
+    const l = await momFetch(older, MO.one), o = $('#tok');
     if (older) { MO.list.push(...l); MO.more = l.length === MPAGE; if (o) { o.insertAdjacentHTML('beforeend', l.map(momCard).join('')); momWatch(); } return; }
     // Déjà affiché : on met seulement les compteurs à jour, sans couper la vidéo ni perdre sa place.
     if (MO.list && o && S.tab === 'moments') { l.forEach(n => { const m = momOf(n.id); if (m) Object.assign(m, { moment_likes: n.moment_likes, moment_comments: n.moment_comments }); }); return momPatch(); }
-    MO.list = l; MO.more = l.length === MPAGE; MO.fail = false;
+    MO.list = l; MO.more = !MO.one && l.length === MPAGE; MO.fail = false;
   } catch { if (!older) MO.fail = true; } finally { MO.busy = false; }
   if (S.tab === 'moments') list();
 }
@@ -1612,7 +1612,7 @@ function momHTML() {
   if (MO.fail) return '<div class="body"><div class="empty"><p>Moments indisponibles.</p><button class="b sm" data-a="mload">Réessayer</button></div></div>';
   if (!MO.list) return '<div class="body"><div class="skel"></div><div class="skel"></div></div>';
   if (!MO.list.length) return `<div class="body"><div class="empty"><span class="big-i">${I('heart')}</span><h3>Partagez vos moments</h3><p class="mut">Photos et vidéos de 60 secondes, visibles de tous les membres de Break.</p><button class="b sm" data-a="mnew">Publier un moment</button></div></div>`;
-  return `<div class="body tok" id="tok">${MO.list.map(momCard).join('')}</div>`;
+  return (MO.one ? '<div class="ord"><div class="row"><span class="grow s">Un moment trouvé par la recherche</span><button class="b sm" data-a="mall">Tout le fil</button></div></div>' : '') + `<div class="body tok" id="tok">${MO.list.map(momCard).join('')}</div>`;
 }
 // Lance la vidéo visible, arrête les autres, et charge la suite avant d'arriver au bout.
 function momWatch() {
@@ -1881,6 +1881,43 @@ Object.assign(F, {
     await run(sb.rpc('delete_account', { p_confirm: 'SUPPRIMER' })); $('#sheet').close(); toast('Compte supprimé');
     await sb.auth.signOut({ scope: 'local' }).catch(() => {});  // le compte n'existe plus : on oublie seulement la session de cet appareil
   },
+});
+/* ---------- Recherche globale. Les messages, chiffrés de bout en bout, sont cherchés sur cet appareil parmi ceux déjà chargés ;
+   une personne se trouve par son identifiant exact, comme ailleurs dans Break : il n'y a pas d'annuaire à parcourir. ---------- */
+let findSeq = 0, findT = 0;
+const likeOf = q => '%' + q.replace(/[\\%_]/g, m => '\\' + m) + '%', hit = (t, q) => { const i = t.toLowerCase().indexOf(q); if (i < 0) return esc(t.slice(0, 90)); const a = Math.max(0, i - 30); return (a ? '…' : '') + esc(t.slice(a, i)) + '<mark>' + esc(t.slice(i, i + q.length)) + '</mark>' + esc(t.slice(i + q.length, i + q.length + 60)); };
+async function findAll(raw) {
+  const o = $('#gfr'), k = ++findSeq, q = raw.trim(), lq = q.toLowerCase(); if (!o) return;
+  if (q.length < 2) return void (o.innerHTML = '<p class="s mut">Tapez deux lettres au moins : discussions, messages, personnes (identifiant exact), canaux, articles, produits et moments.</p>');
+  const convs = S.convs.filter(c => title(c).toLowerCase().includes(lq)).slice(0, 8), msgs = [];
+  for (const c of S.convs) for (const m of S.msgs.get(c.id) || []) if (typeof m.body === 'string' && m.body.toLowerCase().includes(lq)) msgs.push([c, m]);
+  msgs.sort((a, b) => a[1].created_at < b[1].created_at ? 1 : -1);
+  const L = likeOf(q), safe = p => run(p).catch(() => []);
+  const [who, ch, art, pr, mo] = await Promise.all([/^@?[\w.]{3,}$/.test(q) ? safe(sb.rpc('find_profile', { p_handle: q })) : [],
+    safe(sb.from('channels').select('id, name, avatar_url').ilike('name', L).limit(6)),
+    safe(sb.from('posts').select('id, channel_id, title, created_at').not('title', 'is', null).ilike('title', L).order('created_at', { ascending: false }).limit(6)),
+    safe(sb.from('products').select('id, shop_id, title, price').eq('active', true).ilike('title', L).limit(6)),
+    safe(sb.from('moments').select('id, body, created_at').ilike('body', L).order('created_at', { ascending: false }).limit(6))]);
+  if (k !== findSeq || !$('#gfr')) return;
+  const sec = (t, l, f) => l.length ? `<h3 class="sec">${t}</h3>` + l.map(f).join('') : '', row = (a, v, ic, t, d) => `<button class="it" data-a="${a}" data-v="${esc(v)}"><span class="ib">${I(ic)}</span><span class="grow"><b class="cut">${t}</b>${d ? `<span class="sub">${d}</span>` : ''}</span></button>`;
+  const html = sec('Discussions', convs, c => row('gochat', c.id, 'message-circle', esc(title(c)), ''))
+    + sec('Personnes', who.filter(p => p.id !== S.me.id), p => row('direct', p.id, 'user-plus', esc(p.name), '@' + esc(p.handle)))
+    + sec('Messages', msgs.slice(0, 20), ([c, m]) => row('gomsg', c.id + '|' + m.id, 'message-circle', esc(title(c)), hit(m.body, lq) + ' · ' + ago(m.created_at)))
+    + sec('Canaux', ch, c => row('gochan', c.id, 'radio', esc(c.name), ''))
+    + sec('Articles', art, p => row('gochan', p.channel_id, 'newspaper', hit(p.title, lq), ago(p.created_at)))
+    + sec('Produits', pr, p => row('goshop', p.shop_id, 'shopping-bag', hit(p.title, lq), fcfa(p.price)))
+    + sec('Moments', mo, m => row('gomom', m.id, 'heart', hit(m.body, lq), ago(m.created_at)));
+  o.innerHTML = html || `<p class="s mut">Rien pour « ${esc(q)} ». Les messages sont cherchés parmi ceux déjà chargés sur cet appareil.</p>`;
+}
+Object.assign(A, {
+  gfind() { sheet('Rechercher', `<div class="find">${I('search')}<input id="gfq" type="search" placeholder="Rechercher dans Break" aria-label="Rechercher dans Break" autocomplete="off"></div><div id="gfr" class="gfr"></div>`);
+    const i = $('#gfq'); i.oninput = () => { clearTimeout(findT); findT = setTimeout(() => findAll(i.value), 300); }; findAll(''); i.focus(); },
+  gochat(id) { $('#sheet').close(); A.tab('chats'); openChat(id); },
+  gomsg(v) { const [c, m] = v.split('|'); A.gochat(c); setTimeout(() => { const e = $(`#log [data-m="${m}"]`); if (e) { e.scrollIntoView({ block: 'center' }); e.classList.add('flash'); setTimeout(() => e.classList.remove('flash'), 1600); } }, 400); },
+  gochan(id) { $('#sheet').close(); A.chan(id); },
+  goshop(id) { $('#sheet').close(); SH.only = id; SH.feed = null; A.tab('shop'); },
+  gomom(id) { $('#sheet').close(); MO.list = null; MO.one = id; A.tab('moments'); },
+  mall() { MO.one = null; A.mload(); },
 });
 const busy = new WeakSet();
 async function guard(el, fn) { if (busy.has(el)) return; busy.add(el); try { await fn(); } catch (e) { toast(explain(e)); } finally { busy.delete(el); } }
