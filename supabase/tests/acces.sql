@@ -384,3 +384,47 @@ select set_config('test.uid', :G, false); select pg_temp.ok((select count(*) = 1
 select pg_temp.ok((select count(*) = 0 from public.events_near(45.7, 4.8, 30)), 'pas ailleurs'); delete from public.events; select public.report('event', '77777777-0000-4000-8000-000000000001', 'arnaque');
 select set_config('test.uid', :E, false); select pg_temp.ok((select friends = array['Fay'] from public.events_near(48.85, 2.35, 10)), 'E voit que Fay y va'); select public.stop_position();
 reset role; select pg_temp.ok((select count(*) = 1 from public.events) and not exists (select 1 from public.positions where user_id = :E), 'événement protégé, partage arrêté');
+-- Boutique : E vend, F achète, G est extérieur.
+\set P '''https://ocqsblbvbaaxxorghhtp.supabase.co/storage/v1/object/public/avatars/'''
+\set H '''90000000-0000-4000-8000-000000000001'''
+set role authenticated; select set_config('test.uid', :E, false);
+select pg_temp.refuse(format('insert into public.shops (id, owner_id, name) values (%L, %L, ''Chez Eli'')', :H, :E), 'choisir l’id de sa boutique');
+insert into public.shops (owner_id, name) values (:E, 'Chez Eli') returning id as shop \gset
+select pg_temp.refuse(format('insert into public.shops (owner_id, name) values (%L, ''Faux'')', :F), 'ouvrir une boutique au nom d’un autre');
+select pg_temp.refuse(format('insert into public.shops (owner_id, name) values (%L, ''Deux'')', :E), 'deux boutiques');
+insert into public.products (id, shop_id, title, price, photos) values ('91000000-0000-4000-8000-000000000001', :'shop', 'Pagne wax', 7500, array[:P || :'shop' || '/91000000-0000-4000-8000-0000000000aa.jpg']);
+select pg_temp.refuse(format('insert into public.products (shop_id, title, price, photos) values (%L, ''x y'', 10, array[''https://exemple.com/a.jpg''])', :'shop'), 'photo venue d’ailleurs');
+select pg_temp.ok(private.avatar_allowed(:'shop' || '/91000000-0000-4000-8000-0000000000aa.jpg'), 'le commerçant dépose ses photos');
+select set_config('test.uid', :F, false);
+select pg_temp.ok(not private.avatar_allowed(:'shop' || '/91000000-0000-4000-8000-0000000000aa.jpg'), 'un client ne dépose rien dans la boutique');
+select pg_temp.ok((select count(*) = 1 from public.products), 'F voit l’article');
+select pg_temp.refuse(format('insert into public.products (shop_id, title, price, photos) values (%L, ''Faux'', 1, array[%L])', :'shop', :P || :'shop' || '/91000000-0000-4000-8000-0000000000cc.jpg'), 'publier dans la boutique d’un autre');
+update public.products set price = 1; select set_config('test.uid', :E, false); select pg_temp.ok((select price = 7500 from public.products), 'modifier le prix d’un autre : sans effet');
+select set_config('test.uid', :F, false);
+select pg_temp.refuse(format('insert into public.orders (shop_id, buyer_id, title, price, qty, total, phone, place) values (%L, %L, ''x'', 1, 1, 1, ''+22501020304'', ''Abidjan'')', :'shop', :F), 'écrire une commande directement');
+select public.place_order('91000000-0000-4000-8000-000000000001', 3, '+225 01 02 03 04', 'Cocody, Abidjan', 'Le soir') as ord \gset
+select pg_temp.ok((select total = 22500 and price = 7500 and phone = '+22501020304' and status = 'pending' from public.orders where id = :'ord'), 'prix et total calculés par la base');
+select pg_temp.refuse('select public.place_order(''91000000-0000-4000-8000-000000000001'', 0, ''+22501020304'', ''Abidjan'')', 'quantité nulle');
+select pg_temp.refuse(format('select public.set_order_status(%L, ''accepted'')', :'ord'), 'le client accepte sa propre commande');
+select pg_temp.refuse('update public.orders set total = 1', 'modifier une commande directement');
+select set_config('test.uid', :G, false);
+select pg_temp.ok((select count(*) = 0 from public.orders), 'G ne voit pas les commandes des autres');
+select pg_temp.refuse(format('select public.set_order_status(%L, ''refused'')', :'ord'), 'G refuse la commande d’un autre');
+select set_config('test.uid', :E, false);
+select pg_temp.refuse('select public.place_order(''91000000-0000-4000-8000-000000000001'', 1, ''+22501020304'', ''Abidjan'')', 'commander chez soi');
+select pg_temp.ok((select count(*) = 1 from public.orders), 'E voit la commande reçue');
+select public.set_order_status(:'ord', 'accepted');
+select pg_temp.refuse(format('select public.set_order_status(%L, ''pending'')', :'ord'), 'revenir en arrière');
+select public.set_order_status(:'ord', 'delivered');
+select set_config('test.uid', :F, false); select pg_temp.refuse(format('select public.set_order_status(%L, ''cancelled'')', :'ord'), 'annuler une commande livrée');
+select public.place_order('91000000-0000-4000-8000-000000000001', 1, '+22501020304', 'Abidjan') as ord2 \gset
+select public.set_order_status(:'ord2', 'cancelled'); select pg_temp.ok((select status = 'cancelled' from public.orders where id = :'ord2'), 'le client annule tant que c’est en attente');
+select set_config('test.uid', :E, false); insert into public.blocks (blocker_id, blocked_id) values (:E, :G);
+select set_config('test.uid', :G, false);
+select pg_temp.ok((select count(*) = 0 from public.products) and (select count(*) = 0 from public.shops), 'une personne bloquée ne voit plus la boutique');
+select pg_temp.refuse('select public.place_order(''91000000-0000-4000-8000-000000000001'', 1, ''+22501020304'', ''Abidjan'')', 'une personne bloquée ne commande pas');
+select set_config('test.uid', :E, false); update public.products set active = false;
+select set_config('test.uid', :F, false); select pg_temp.ok((select count(*) = 0 from public.products), 'article retiré de la vente invisible');
+select pg_temp.refuse('select public.place_order(''91000000-0000-4000-8000-000000000001'', 1, ''+22501020304'', ''Abidjan'')', 'commander un article retiré');
+reset role; select pg_temp.ok((select count(*) >= 2 from realtime.messages where event = 'order'), 'client et commerçant prévenus en direct');
+select pg_temp.ok((select count(*) = 0 from public.order_targets(:'ord2')), 'pas de notification pour une commande annulée');

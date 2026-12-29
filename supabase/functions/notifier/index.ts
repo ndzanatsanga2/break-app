@@ -32,12 +32,12 @@ const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 // Envoie une notification à chaque appareil concerné ; renvoie le nombre d'appareils encore à prévenir.
 async function send(c: Config, kind: string, id: string, after = ''): Promise<{ sent: number; gone: number }> {
-  const { data, error } = kind === 'pause' ? await db.rpc('pause_targets', { p_id: id, p_after: after }) : await db.rpc('push_targets', { p_kind: kind, p_id: id }); if (error) throw error;
+  const { data, error } = kind === 'pause' ? await db.rpc('pause_targets', { p_id: id, p_after: after }) : kind === 'order' ? await db.rpc('order_targets', { p_id: id }) : await db.rpc('push_targets', { p_kind: kind, p_id: id }); if (error) throw error;
   const gone: string[] = []; let sent = 0;
   await Promise.all((data ?? []).map(async (t: Record<string, string>) => {
     try {
       const d = webpush.generateRequestDetails({ endpoint: t.endpoint, keys: { p256dh: t.p256dh, auth: t.auth } },
-        JSON.stringify({ ...(t.ek && t.wrapped ? { pre: t.pre, mid: t.mid, conv: t.conversation_id, from: t.sender_id, ek: t.ek, wrapped: t.wrapped, by: t.by_device, by_pub: t.by_pub, ...((t.enc ?? '').length <= 2200 && t.enc ? { enc: t.enc } : {}) } : {}), kind, title: t.title, body: t.body, tag: t.tag, url: t.url, icon: t.icon, ...(kind === 'missed' || kind === 'pause' ? {} : { token: await seal(c.hook, t.user_id, t.conversation_id) }) }),
+        JSON.stringify({ ...(t.ek && t.wrapped ? { pre: t.pre, mid: t.mid, conv: t.conversation_id, from: t.sender_id, ek: t.ek, wrapped: t.wrapped, by: t.by_device, by_pub: t.by_pub, ...((t.enc ?? '').length <= 2200 && t.enc ? { enc: t.enc } : {}) } : {}), kind, title: t.title, body: t.body, tag: t.tag, url: t.url, icon: t.icon, ...(kind === 'missed' || kind === 'pause' || kind === 'order' ? {} : { token: await seal(c.hook, t.user_id, t.conversation_id) }) }),
         { vapidDetails: { subject: 'https://break-app-vert.vercel.app', publicKey: c.public_key, privateKey: c.private_key }, TTL: kind === 'call' ? 15 : kind === 'pause' ? 21600 : 86400, urgency: 'high' });
       const r = await fetch(d.endpoint, { method: 'POST', headers: d.headers as HeadersInit, body: d.body, redirect: 'error', signal: AbortSignal.timeout(10000) });
       if (r.ok) sent++; else { if (r.status === 404 || r.status === 410) gone.push(t.endpoint); console.error('envoi', r.status, new URL(t.endpoint).host, (await r.text()).slice(0, 200)); }

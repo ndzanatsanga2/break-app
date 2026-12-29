@@ -158,7 +158,7 @@ navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.boite &&
 // Une session expirée ne peut pas être renouvelée sans réseau : on ouvre quand même la copie de l'appareil.
 setTimeout(() => { if (S.me) return; let uid; try { uid = JSON.parse(localStorage.getItem('sb-' + new URL(CONFIG.url).hostname.split('.')[0] + '-auth-token')).user.id; } catch {} if (uid) fromCache(uid); }, navigator.onLine ? 5000 : 0);
 
-function signedOut() { opening = null; AR.pos = AR.evs = AR.friends = null; ['partage', 'position'].forEach(k => mem.set(k, null)); E2E.reset(); mem.set('appareils', null); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('ck-', 'ck.'))).catch(() => {}); down = false; clearTimeout(dt); clearTimeout(kt); ['cache', 'msg-', 'clair-'].forEach(k => DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound(k, k + '\uffff'))).catch(() => {})); mem.set('contacts', null); mem.set('fonds', null); fondUrls.clear(); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('fond-', 'fond.'))).catch(() => {}); found = null; if (rec) stopRec(false); stopVoice(); ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); if (call) endCall(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
+function signedOut() { opening = null; AR.pos = AR.evs = AR.friends = null; Object.assign(SH, { feed: null, orders: null, mine: undefined, prods: null, inbox: null }); ['partage', 'position'].forEach(k => mem.set(k, null)); E2E.reset(); mem.set('appareils', null); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('ck-', 'ck.'))).catch(() => {}); down = false; clearTimeout(dt); clearTimeout(kt); ['cache', 'msg-', 'clair-'].forEach(k => DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound(k, k + '\uffff'))).catch(() => {})); mem.set('contacts', null); mem.set('fonds', null); fondUrls.clear(); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('fond-', 'fond.'))).catch(() => {}); found = null; if (rec) stopRec(false); stopVoice(); ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); if (call) endCall(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
 // Lien d'invitation : https://…/?u=identifiant, gardé pendant la connexion.
 const store = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
 function invite() { const e = store.get('ecran'); if (e) { store.set('ecran', null); try { const x = JSON.parse(e); if (x.chat && conv(x.chat)) openChat(x.chat); else if (x.chan) A.chan(x.chan); else if (x.tab !== 'chats') A.tab(x.tab); } catch {} } if (store.get('pause')) { store.set('pause', null); loadPause().then(() => S.pause && sheets.pz()); } const m = store.get('ouvrir'); if (m) { store.set('ouvrir', null); if (store.get('repondre')) loadCalls(); if (conv(m)) return openChat(m); } const c = store.get('canal'); if (c) { store.set('canal', null); return A.chan(c); } const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
@@ -227,6 +227,7 @@ async function listen() {
     .on('broadcast', { event: 'cles' }, () => { E2E.st.clear(); setTimeout(() => S.chat && E2E.state(S.chat).catch(() => {}), 1500); })
     .on('broadcast', { event: 'call' }, () => loadCalls())
     .on('broadcast', { event: 'status' }, () => loadSts())
+    .on('broadcast', { event: 'order' }, () => SHOP_TABS.includes(S.tab) && loadShop())
     .on('broadcast', { event: 'channel' }, ({ payload }) => { loadChans(); if (S.chan === payload.channel_id) loadPosts(S.chan); })
     .subscribe(s => { if (s === 'SUBSCRIBED') catchUp(); });
 }
@@ -248,12 +249,12 @@ function openRoom(id) {
 let lastTyped = 0; const typed = () => { if (room && Date.now() - lastTyped > 2000) { lastTyped = Date.now(); room.send({ type: 'broadcast', event: 'typing', payload: { id: S.me.id } }); } };
 
 /* ---------- Écrans ---------- */
-const TABS = [['chats', 'message-circle', 'Discussions'], ['status', 'circle-dashed', 'Actus'], ['around', 'map-pin', 'Autour'], ['calls', 'phone', 'Appels']];
+const TABS = [['chats', 'message-circle', 'Discussions'], ['status', 'circle-dashed', 'Actus'], ['around', 'map-pin', 'Autour'], ['shop', 'shopping-bag', 'Boutique'], ['calls', 'phone', 'Appels']];
 function draw() { rail(); list(); pane(); }
 function rail() {
   const nb = { chats: S.convs.filter(c => c.unread > 0 && !c.muted).length, status: groups().filter(g => g.items.some(x => !x.seen)).length + (S.chans || []).filter(c => c.unread > 0).length };
   const u = nb.chats; navigator.setAppBadge?.(u)?.catch(() => {}); document.title = u ? `(${u}) Break` : 'Break';
-  $('#rail').innerHTML = `<div class="logo">${logo()}</div>` + TABS.map(([k, i, l]) => `<button data-a="tab" data-v="${k}" title="${l}" ${S.tab === k || (k === 'status' && S.tab === 'channels') ? 'aria-current="page"' : ''}>${I(i)}<span>${l}</span>${nb[k] ? `<span class="n" aria-label="${nb[k]} à voir">${nb[k]}</span>` : ''}</button>`).join('') +
+  $('#rail').innerHTML = `<div class="logo">${logo()}</div>` + TABS.map(([k, i, l]) => `<button data-a="tab" data-v="${k}" title="${l}" ${S.tab === k || (k === 'status' && S.tab === 'channels') || (k === 'shop' && SHOP_TABS.includes(S.tab)) ? 'aria-current="page"' : ''}>${I(i)}<span>${l}</span>${nb[k] ? `<span class="n" aria-label="${nb[k]} à voir">${nb[k]}</span>` : ''}</button>`).join('') +
     `<button class="me" data-a="tab" data-v="settings" title="Profil" ${S.tab === 'settings' ? 'aria-current="page"' : ''}>${av(S.me.name, S.me.avatar_url, S.me.id, 'mini')}<span>Profil</span></button>`;
 }
 function list() {
@@ -268,6 +269,7 @@ function list() {
   if (S.tab === 'status') return void ($('#list').innerHTML = h('Actus', ib('type', 'newstory', 'Statut texte') + ib('camera', 'storyfile', 'Photo ou vidéo')) + seg + `<div class="body">${stsHTML()}</div>`);
   if (S.tab === 'channels') { $('#list').innerHTML = h('Actus', ib('plus', 'newchan', 'Créer un canal')) + seg + `<div class="find">${I('search')}<input id="cq" type="search" placeholder="Chercher un canal" aria-label="Chercher un canal" value="${esc(S.cq)}"></div><div class="body" id="crows"></div>`; return crows(); }
   if (S.tab === 'around') { $('#list').innerHTML = h('Autour', ib('map', 'armap', 'Voir la carte').replace('"ib"', '"ib only-m"') + ib('calendar-plus', 'evnew', 'Proposer un événement')) + '<div class="body" id="arw"></div>'; return aroundList(); }
+  if (SHOP_TABS.includes(S.tab)) return void ($('#list').innerHTML = h('Boutique', S.tab === 'myshop' && SH.mine ? ib('plus', 'pnew', 'Nouvel article') : '') + `<div class="seg act2" role="group" aria-label="Boutique">${[['shop', 'Fil'], ['orders', 'Mes commandes'], ['myshop', 'Ma boutique']].map(([k, n]) => `<button data-a="tab" data-v="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('')}</div><div class="body" id="shw">${shopHTML()}</div>`);
   $('#list').innerHTML = h('Appels', ib('plus', 'newcall', 'Nouvel appel')) + '<div class="body" id="clog"></div>'; callRows();
 }
 const deleted = 'Message supprimé';
@@ -297,7 +299,7 @@ function pane() {
   const c = S.tab === 'chats' && conv(S.chat), k = S.tab === 'channels' && chanOf(S.chan); $('#app').classList.toggle('open', !!(c || k || (S.tab === 'around' && S.map))); if (S.tab === 'around') return mapPane(); if (AR.map) { AR.map.remove(); AR.map = null; }
   if (k) return chanPane(k);
   if (!c) {
-    const E = { status: ['circle-dashed', 'Un moment, pendant 24 heures', 'Partagez une photo, une vidéo ou quelques mots avec les personnes à qui vous écrivez.', 'newstory', 'Ajouter un statut'], channels: ['radio', 'Faites passer le message', 'Un canal diffuse vos publications à tous ceux qui le suivent.', 'newchan', 'Créer un canal'], calls: ['phone', 'Se voir, même de loin', 'Appelez une personne ou tout un groupe, en audio ou en vidéo.', 'newcall', 'Démarrer un appel'] }[S.tab];
+    const E = { status: ['circle-dashed', 'Un moment, pendant 24 heures', 'Partagez une photo, une vidéo ou quelques mots avec les personnes à qui vous écrivez.', 'newstory', 'Ajouter un statut'], channels: ['radio', 'Faites passer le message', 'Un canal diffuse vos publications à tous ceux qui le suivent.', 'newchan', 'Créer un canal'], calls: ['phone', 'Se voir, même de loin', 'Appelez une personne ou tout un groupe, en audio ou en vidéo.', 'newcall', 'Démarrer un appel'], shop: ['shopping-bag', 'Trouvez votre bonheur', 'Touchez un article pour voir sa fiche et le commander. Le paiement se règle avec le vendeur.', 'pnew', 'Vendre un article'], orders: ['package', 'Suivez vos commandes', 'Le vendeur accepte votre commande, puis la marque livrée.', 'pnew', 'Vendre un article'], myshop: ['package', 'Vendez sur Break', 'Publiez vos articles avec photo et prix en FCFA, puis acceptez les commandes.', 'pnew', 'Ajouter un article'] }[S.tab];
     if (E) return void ($('#pane').innerHTML = `<div class="empty"><span class="big-i">${I(E[0])}</span><h2>${E[1]}</h2><p class="mut">${E[2]}</p><button class="b sm" data-a="${E[3]}">${E[4]}</button></div>`);
     const [i, t, d] = S.tab === 'settings' ? ['smartphone', 'Break, partout avec vous', 'Installez l’application pour la retrouver sur votre écran d’accueil.'] : ['message-circle', 'Choisissez une discussion', 'Ou créez un groupe.'];
     return void ($('#pane').innerHTML = `<div class="empty"><span class="big-i">${I(i)}</span><h2>${t}</h2><p class="mut">${d}</p>${S.tab === 'settings' ? '<button class="b sm" data-a="install">Installer</button>' : '<button class="b sm" data-a="newgroup">Créer un groupe</button>'}</div>`);
@@ -806,7 +808,7 @@ function nudge() {
   const o = $('#nudge'); if (!o) return; const show = S.convs.length && !mem.get('notif') && (canPush() ? Notification.permission !== 'denied' : apple && !installed());
   o.innerHTML = show ? `<div class="nudge">${I('bell')}<span class="grow">Soyez prévenu des messages et des appels, même quand Break est fermé.</span><button class="follow" data-a="pushon">Activer</button>${ib('x', 'pushlater', 'Plus tard')}</div>` : '';
 }
-navigator.serviceWorker?.addEventListener('message', e => { if (/[?&]p=1/.test(e.data?.open || '')) { unnote('pause'); return void (S.me && S.ready ? loadPause().then(() => S.pause && sheets.pz()) : store.set('pause', '1')); } const url = e.data?.open || '', id = /[?&]m=([0-9a-f-]{36})/.exec(url)?.[1], a = /[?&]ok=1/.test(url) && /[?&]a=([0-9a-f-]{36})/.exec(url)?.[1]; if (!id) return;
+navigator.serviceWorker?.addEventListener('message', e => { if (/[?&]o=1/.test(e.data?.open || '')) return void (S.me && S.ready ? A.tab('myshop') : store.set('ecran', JSON.stringify({ tab: 'myshop' }))); if (/[?&]p=1/.test(e.data?.open || '')) { unnote('pause'); return void (S.me && S.ready ? loadPause().then(() => S.pause && sheets.pz()) : store.set('pause', '1')); } const url = e.data?.open || '', id = /[?&]m=([0-9a-f-]{36})/.exec(url)?.[1], a = /[?&]ok=1/.test(url) && /[?&]a=([0-9a-f-]{36})/.exec(url)?.[1]; if (!id) return;
   if (a) { if (call?.id === a && call.state === 'in') return void joinCall(a); store.set('repondre', a); if (S.ready) return void loadCalls(); } if (S.me && S.ready) { if (!call && conv(id) && S.chat !== id) { document.querySelectorAll('dialog[open]:not(#lock)').forEach(d => d.close()); openChat(id); } } else store.set('ouvrir', id); });
 
 /* ---------- Moi : réglages, blocages ---------- */
@@ -1331,7 +1333,7 @@ const A = {
   async evgo(id) { const e = AR.evs.find(x => x.id === id), t = sb.from('event_going'); await run(e.mine ? t.delete().eq('event_id', id).eq('user_id', S.me.id) : t.insert({ event_id: id, user_id: S.me.id })); e.mine = !e.mine; e.going = Number(e.going) + (e.mine ? 1 : -1); navigator.vibrate?.(10); sheets.ev(id); aroundList(); },
   async evdel(id) { await run(sb.from('events').delete().eq('id', id)); AR.evs = AR.evs.filter(x => x.id !== id); $('#sheet').close(); aroundList(); pins(); toast('Événement supprimé'); },
   async evto(x) { const [c, id] = x.split('|'), e = AR.evs.find(y => y.id === id); $('#sheet').close(); S.map = false; openChat(c); $('#txt').value = `${e.title}\n${evDay(e.starts_at)}, ${hm(e.starts_at)}\n${e.place}\nItinéraire : https://www.google.com/maps/dir/?api=1&destination=${e.lat},${e.lon}`; $('#txt').dispatchEvent(new Event('input', { bubbles: true })); },
-  tab(v) { S.map = false; if (v === 'around') setTimeout(openAround, 0); S.tab = v; S.chan = null; if (S.chat) { S.chat = null; stopRoom(); } if (v === 'status') { S.stsFail = false; loadSts(); } if (v === 'channels') { S.chansFail = false; loadChans(); } if (v === 'calls') { S.callsFail = false; loadCalls(); } draw(); }, back() { S.map = false; S.chat = S.chan = null; stopRoom(); draw(); },
+  tab(v) { S.map = false; if (v === 'around') setTimeout(openAround, 0); S.tab = v; S.chan = null; if (S.chat) { S.chat = null; stopRoom(); } if (v === 'status') { S.stsFail = false; loadSts(); } if (v === 'channels') { S.chansFail = false; loadChans(); } if (v === 'calls') { S.callsFail = false; loadCalls(); } if (SHOP_TABS.includes(v)) loadShop(); draw(); }, back() { S.map = false; S.chat = S.chan = null; stopRoom(); draw(); },
   setfond(x) { const [k, v] = x.split('|'), f = fonds(); if (v) f[k] = v; else delete f[k]; if (v !== 'perso') { DB.del('files', 'fond-' + k).catch(() => {}); URL.revokeObjectURL(fondUrls.get(k)); fondUrls.delete(k); } mem.set('fonds', JSON.stringify(f)); A.refond(k); },
   setbulle(x) { const [w, k, v] = x.split('|'), f = fonds(); if (v) f[w + '|' + k] = v; else delete f[w + '|' + k]; mem.set('fonds', JSON.stringify(f)); A.refond(k); },
   refond(k) { hang(); const y = ['#sheet', '#sheet>div'].map(q => $(q)?.scrollTop || 0); sheets.fond(k); ['#sheet', '#sheet>div'].forEach((q, i) => { $(q).scrollTop = y[i]; }); },
@@ -1462,6 +1464,106 @@ const F = {
   send() { const v = $('#txt').value.trim(); if (!v) return; const m = { id: crypto.randomUUID(), conversation_id: S.chat, sender_id: S.me.id, body: v, reply_to: S.reply?.id || null, created_at: new Date().toISOString(), reactions: [] };
     $('#txt').value = ''; grow(); S.reply = null; replyBar(); lastTyped = 0; if (!S.msgs.has(S.chat)) S.msgs.set(S.chat, []); merge(S.chat, [m]); deliver(m); $('#txt').focus(); },
 };
+/* ---------- Boutique : fil d'articles, Mes commandes, Ma boutique. Pas de paiement en ligne ; le prix vient toujours de la base. ---------- */
+const SH = { feed: null, more: false, orders: null, mine: undefined, prods: null, inbox: null, fail: false, pics: [], gone: [], edit: null }, SHOP_TABS = ['shop', 'orders', 'myshop'];
+const fcfa = n => Number(n).toLocaleString('fr-FR') + ' FCFA', OST = { pending: 'En attente', accepted: 'Acceptée', refused: 'Refusée', delivered: 'Livrée', cancelled: 'Annulée' };
+const FEED = 'id, title, details, price, photos, created_at, shop_id, shops(name, owner_id)', PAGE = 40;
+const picIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', multiple: true, hidden: true }); document.body.append(picIn);
+async function loadShop() {
+  const t = S.tab; SH.fail = false;
+  try {
+    if (t === 'shop') { SH.feed = await run(sb.from('products').select(FEED).eq('active', true).order('created_at', { ascending: false }).limit(PAGE)); SH.more = SH.feed.length === PAGE; }
+    if (t === 'orders') SH.orders = await run(sb.from('orders').select('*, shops(name, owner_id)').eq('buyer_id', S.me.id).order('created_at', { ascending: false }).limit(100));
+    if (t === 'myshop') {
+      SH.mine = (await run(sb.from('shops').select('*').eq('owner_id', S.me.id).limit(1)))[0] || null;
+      if (SH.mine) [SH.prods, SH.inbox] = await Promise.all([run(sb.from('products').select('*').eq('shop_id', SH.mine.id).order('created_at', { ascending: false })), run(sb.from('orders').select('*').eq('shop_id', SH.mine.id).order('created_at', { ascending: false }).limit(100))]);
+    }
+  } catch { SH.fail = true; }
+  if (S.tab === t) { list(); pane(); }
+}
+const pcard = p => `<button class="pc" data-a="prod" data-v="${p.id}"><img src="${esc(p.photos[0])}" alt="" loading="lazy"><b class="cut">${esc(p.title)}</b><span>${fcfa(p.price)}</span></button>`;
+function orow(x, seller) {
+  const go = (st, l, alt = ' alt') => `<button class="b sm${alt}" data-a="ost" data-v="${x.id}|${st}">${l}</button>`, who = seller ? x.buyer_id : x.shops?.owner_id;
+  const btn = seller ? (x.status === 'pending' ? go('accepted', 'Accepter', '') + go('refused', 'Refuser') : x.status === 'accepted' ? go('delivered', 'Marquer livrée', '') + go('refused', 'Refuser') : '') : x.status === 'pending' ? go('cancelled', 'Annuler') : '';
+  return `<div class="ord"><div class="row"><b class="grow cut">${x.qty} × ${esc(x.title)}</b><span class="st ${x.status}">${OST[x.status]}</span></div>
+    <p class="s mut">${fcfa(x.total)} · ${dayName(x.created_at)}${seller ? '' : ' · ' + esc(x.shops?.name || 'Boutique')}</p>${seller ? `<p class="s">${esc(x.place)} · <a href="tel:${esc(x.phone)}">${esc(x.phone)}</a></p>${x.note ? `<p class="s mut">${esc(x.note)}</p>` : ''}` : ''}
+    <div class="row">${btn}${who ? `<button class="b sm alt" data-a="direct" data-v="${who}">${seller ? 'Écrire au client' : 'Écrire au vendeur'}</button>` : ''}</div></div>`;
+}
+function shopHTML() {
+  const sk = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>', none = (i, t, d, b = '') => `<div class="empty"><span class="big-i">${I(i)}</span><h3>${t}</h3><p class="mut">${d}</p>${b}</div>`;
+  if (SH.fail) return '<div class="empty"><p>Boutique indisponible.</p><button class="b sm" data-a="shload">Réessayer</button></div>';
+  if (S.tab === 'shop') return !SH.feed ? sk : SH.feed.length ? `<div class="pgrid">${SH.feed.map(pcard).join('')}</div>${SH.more ? '<button class="b sm alt more" data-a="shmore">Voir plus</button>' : ''}` : none('shopping-bag', 'Rien à vendre pour l’instant', 'Les articles publiés par les commerçants de Break apparaîtront ici.', '<button class="b sm" data-a="tab" data-v="myshop">Vendre un article</button>');
+  if (S.tab === 'orders') return !SH.orders ? sk : SH.orders.length ? SH.orders.map(x => orow(x, false)).join('') : none('package', 'Aucune commande', 'Touchez un article du fil pour le commander.');
+  if (SH.mine === undefined) return sk;
+  if (!SH.mine) return none('package', 'Vendez sur Break', 'Ouvrez votre boutique, publiez vos articles avec photo et prix, puis suivez vos commandes.', '<button class="b sm" data-a="shopedit">Ouvrir ma boutique</button>');
+  if (!SH.prods) return sk; const wait = SH.inbox.filter(x => x.status === 'pending' || x.status === 'accepted');
+  return `<button class="it" data-a="shopedit"><span class="ib">${I('shopping-bag')}</span><span class="grow"><b class="cut" style="display:block">${esc(SH.mine.name)}</b><span class="s mut">Modifier la boutique</span></span></button>
+    <h3 class="sub">Commandes reçues${wait.length ? ' · ' + wait.length + ' à traiter' : ''}</h3>${SH.inbox.length ? SH.inbox.map(x => orow(x, true)).join('') : '<p class="s mut sub">Aucune commande pour l’instant.</p>'}
+    <h3 class="sub">Mes articles</h3>${SH.prods.map(p => `<button class="it" data-a="pedit" data-v="${p.id}"><img class="pt" src="${esc(p.photos[0])}" alt=""><span class="grow"><b class="cut" style="display:block">${esc(p.title)}</b><span class="s mut">${fcfa(p.price)}${p.active ? '' : ' · Retiré de la vente'}</span></span>${I('pencil')}</button>`).join('') || '<p class="s mut sub">Aucun article.</p>'}
+    <button class="b sm more" data-a="pnew">Ajouter un article</button>`;
+}
+// Formulaire d'article : jusqu'à 5 photos, déposées tout de suite dans avatars/<boutique>/.
+function prodForm(p) {
+  sheet(p ? 'Modifier l’article' : 'Nouvel article', `<form data-f="product"><div class="pth" id="pth"></div><label>Nom<input id="pti" maxlength="80" value="${esc(p?.title || '')}" placeholder="Pagne wax 6 yards"></label>
+    <label>Prix en FCFA<input id="ppr" type="number" inputmode="numeric" min="1" max="100000000" step="1" value="${p?.price || ''}" placeholder="7500"></label>
+    <label>Description<textarea id="pde" rows="3" maxlength="2000" placeholder="Facultatif">${esc(p?.details || '')}</textarea></label>
+    ${p ? `<label class="row"><input id="pac" type="checkbox" ${p.active ? 'checked' : ''}><span class="grow">En vente</span></label>` : ''}<button class="b">${p ? 'Enregistrer' : 'Publier'}</button>
+    ${p ? `<button type="button" class="opt miss" data-a="pdel" data-v="${p.id}">${I('delete')}<b>Supprimer l’article</b></button>` : ''}</form>`); pthumbs();
+}
+function pthumbs() { const o = $('#pth'); if (o) o.innerHTML = SH.pics.map((u, i) => `<span><img src="${esc(u)}" alt="">${ib('x', 'pdrop', 'Retirer cette photo', i)}</span>`).join('') + (SH.pics.length < 5 ? `<button type="button" class="add" data-a="ppic" aria-label="Ajouter des photos">${I('camera')}<span class="s">${SH.pics.length ? 'Ajouter' : 'Photos'}</span></button>` : ''); }
+picIn.onchange = () => guard(picIn, async () => {
+  const fs = [...picIn.files].slice(0, 5 - SH.pics.length), box = sb.storage.from('avatars');
+  for (const f of fs) {
+    const u = URL.createObjectURL(f), i = new Image(); i.src = u;
+    try { await i.decode(); const { b } = await toBlob(i, i.naturalWidth, i.naturalHeight, 1080), path = `${SH.mine.id}/${crypto.randomUUID()}.jpg`;
+      await run(box.upload(path, b, { contentType: 'image/jpeg', cacheControl: '31536000' })); SH.pics.push(box.getPublicUrl(path).data.publicUrl); pthumbs();
+    } catch (e) { toast(e?.message === 'image' ? 'Image illisible' : explain(e)); } finally { URL.revokeObjectURL(u); }
+  }
+});
+const photoPath = u => u.split('/avatars/')[1];
+Object.assign(A, {
+  shload: loadShop,
+  async shmore() { const l = SH.feed.at(-1); const m = await run(sb.from('products').select(FEED).eq('active', true).lt('created_at', l.created_at).order('created_at', { ascending: false }).limit(PAGE)); SH.feed.push(...m); SH.more = m.length === PAGE; list(); },
+  prod(id) {
+    const p = SH.feed?.find(x => x.id === id); if (!p) return; const mine = p.shops?.owner_id === S.me.id;
+    sheet(esc(p.title), `<div class="pph">${p.photos.map(u => `<img src="${esc(u)}" alt="">`).join('')}</div><p class="price">${fcfa(p.price)}</p><p class="s mut">${esc(p.shops?.name || '')}</p>${p.details ? `<p class="pde">${esc(p.details)}</p>` : ''}
+      ${mine ? '<p class="s mut">C’est votre article.</p>' : `<form data-f="order"><input type="hidden" id="opid" value="${p.id}"><div class="two-f"><label>Téléphone<input id="otel" type="tel" autocomplete="tel" placeholder="+225 01 02 03 04"></label><label>Quantité<input id="oq" type="number" inputmode="numeric" min="1" max="99" value="1"></label></div>
+      <label>Lieu de livraison<input id="opl" maxlength="200" placeholder="Quartier, rue, point de repère"></label><label>Message au vendeur<textarea id="ono" rows="2" maxlength="500" placeholder="Facultatif"></textarea></label>
+      <button class="b">Commander</button><p class="s mut">Le paiement se règle directement avec le vendeur : Break ne prend aucun paiement.</p></form><button class="opt" data-a="direct" data-v="${p.shops.owner_id}">${I('message-circle')}<b>Écrire au vendeur</b></button>`}`);
+  },
+  shopedit() { const s = SH.mine; sheet(s ? 'Ma boutique' : 'Ouvrir ma boutique', `<form data-f="shop"><label>Nom de la boutique<input id="sna" maxlength="60" value="${esc(s?.name || '')}" placeholder="Chez Awa"></label><label>Présentation<textarea id="sab" rows="3" maxlength="500" placeholder="Facultatif">${esc(s?.about || '')}</textarea></label><button class="b">${s ? 'Enregistrer' : 'Ouvrir'}</button><p class="s mut">Toute personne inscrite sur Break verra vos articles.</p></form>`); },
+  pnew() { if (!SH.mine) return A.shopedit(); SH.edit = null; SH.pics = []; SH.gone = []; prodForm(); },
+  pedit(id) { const p = SH.prods?.find(x => x.id === id); if (!p) return; SH.edit = p; SH.pics = [...p.photos]; SH.gone = []; prodForm(p); },
+  ppic() { picIn.value = ''; picIn.click(); },
+  pdrop(i) { const [u] = SH.pics.splice(+i, 1); if (u) SH.gone.push(u); pthumbs(); },
+  pdel(id) { sheet('Supprimer l’article ?', `<p class="mut">Il disparaît du fil. Les commandes déjà passées restent visibles.</p><button class="b miss" data-a="pdelok" data-v="${id}">Supprimer</button>`); },
+  async pdelok(id) { const p = SH.prods?.find(x => x.id === id); await run(sb.from('products').delete().eq('id', id)); if (p) sb.storage.from('avatars').remove(p.photos.map(photoPath)).then(() => {}); $('#sheet').close(); toast('Article supprimé'); loadShop(); },
+  async ost(v) { const [id, st] = v.split('|'); await run(sb.rpc('set_order_status', { p_order: id, p_status: st })); toast({ accepted: 'Commande acceptée', refused: 'Commande refusée', delivered: 'Commande livrée', cancelled: 'Commande annulée' }[st]); loadShop(); },
+});
+Object.assign(F, {
+  async shop() {
+    const name = $('#sna').value.trim(), about = $('#sab').value.trim() || null; if (name.length < 2) { toast('Donnez un nom à la boutique'); return $('#sna').focus(); }
+    SH.mine = await run(SH.mine ? sb.from('shops').update({ name, about }).eq('id', SH.mine.id).select().single() : sb.from('shops').insert({ owner_id: S.me.id, name, about }).select().single());
+    $('#sheet').close(); toast('Boutique enregistrée'); loadShop();
+  },
+  async product() {
+    const title = $('#pti').value.trim(), price = +$('#ppr').value, details = $('#pde').value.trim() || null, p = SH.edit;
+    if (!SH.pics.length) return toast('Ajoutez au moins une photo'); if (title.length < 2) { toast('Donnez un nom à l’article'); return $('#pti').focus(); }
+    if (!Number.isInteger(price) || price < 1 || price > 1e8) { toast('Indiquez un prix en FCFA, sans virgule'); return $('#ppr').focus(); }
+    const row = { title, price, details, photos: SH.pics, ...(p ? { active: $('#pac').checked } : {}) };
+    await run(p ? sb.from('products').update(row).eq('id', p.id) : sb.from('products').insert({ ...row, shop_id: SH.mine.id }));
+    if (SH.gone.length) sb.storage.from('avatars').remove(SH.gone.filter(u => !SH.pics.includes(u)).map(photoPath)).then(() => {});
+    $('#sheet').close(); toast(p ? 'Article enregistré' : 'Article publié'); loadShop();
+  },
+  async order() {
+    const q = +$('#oq').value, tel = $('#otel').value.replace(/[^\d+]/g, '').replace(/^00/, '+'), place = $('#opl').value.trim();
+    if (!/^\+?\d{8,15}$/.test(tel)) { toast('Indiquez un numéro de téléphone valide'); return $('#otel').focus(); }
+    if (!Number.isInteger(q) || q < 1 || q > 99) { toast('Choisissez une quantité entre 1 et 99'); return $('#oq').focus(); }
+    if (place.length < 3) { toast('Indiquez le lieu de livraison'); return $('#opl').focus(); }
+    await run(sb.rpc('place_order', { p_product: $('#opid').value, p_qty: q, p_phone: tel, p_place: place, p_note: $('#ono').value.trim() || null }));
+    $('#sheet').close(); toast('Commande envoyée au vendeur'); SH.orders = null; A.tab('orders');
+  },
+});
 const busy = new WeakSet();
 async function guard(el, fn) { if (busy.has(el)) return; busy.add(el); try { await fn(); } catch (e) { toast(explain(e)); } finally { busy.delete(el); } }
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) guard(b, () => A[b.dataset.a](b.dataset.v)); else if (e.target.id === 'sheet') e.target.close(); });
@@ -1509,6 +1611,7 @@ if (/^[a-z0-9_]{3,24}$/.test(q.get('u') || '')) { store.set('invite', q.get('u')
 if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.get('c') || '')) { store.set('canal', q.get('c')); history.replaceState(null, '', '/'); }
 if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.get('m') || '')) { store.set('ouvrir', q.get('m')); if (q.get('ok') && /^[0-9a-f-]{36}$/.test(q.get('a') || '')) store.set('repondre', q.get('a')); history.replaceState(null, '', '/'); }
 if (q.get('p') === '1') { store.set('pause', '1'); history.replaceState(null, '', '/'); }
+if (q.get('o') === '1') { store.set('ecran', JSON.stringify({ tab: 'myshop' })); history.replaceState(null, '', '/'); }
 if (q.get('error')) { history.replaceState(null, '', '/'); setTimeout(() => toast('La connexion n’a pas abouti, réessayez'), 300); }
 auth(); LOCK.start();
 if (q.get('r')) history.replaceState(null, '', '/');
