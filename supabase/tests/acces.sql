@@ -473,3 +473,36 @@ select pg_temp.ok((select count(*) = 0 from public.moments) and (select count(*)
 select pg_temp.refuse(format('insert into public.moment_comments (moment_id, user_id, body) values (%L, %L, ''x'')', :M1, :F), 'bloqué : F ne commente plus');
 reset role; select pg_temp.ok((select count(*) = 1 from public.reports where kind = 'moment'), 'moment signalé');
 select pg_temp.ok((select count(*) >= 2 from realtime.messages where event = 'moment'), 'auteur prévenu en direct');
+-- Comptes officiels : E a un canal et une boutique, F le suit, G est modérateur.
+reset role; delete from public.blocks; insert into private.moderators (user_id) values (:G) on conflict do nothing; set role authenticated;
+select set_config('test.uid', :E, false); select public.create_channel('Mairie d’Eli', 'Infos') as oc \gset
+select pg_temp.refuse(format('update public.channels set official = ''yes'' where id = %L', :'oc'), 'se déclarer officiel soi-même');
+select set_config('test.uid', :F, false); select pg_temp.refuse(format('select public.ask_official(%L)', :'oc'), 'demander pour le canal d’un autre');
+select set_config('test.uid', :E, false); select public.ask_official(:'oc');
+select pg_temp.ok((select official = 'pending' from public.channel_list('', :'oc') where id = :'oc'), 'demande en cours visible par le propriétaire');
+select pg_temp.refuse(format('select public.mod_official(%L, true)', :'oc'), 'le propriétaire s’accorde le statut');
+select set_config('test.uid', :F, false);
+select pg_temp.ok((select official = 'none' from public.channel_list('', :'oc') where id = :'oc'), 'une demande en cours ne se voit pas des autres');
+select set_config('test.uid', :G, false); select pg_temp.ok((select count(*) = 1 from public.mod_officials()), 'le modérateur voit la demande'); select public.mod_official(:'oc', true);
+select set_config('test.uid', :F, false); select pg_temp.ok((select count(*) = 1 from public.official_list() where id = :'oc'), 'compte officiel listé');
+insert into public.channel_follows (channel_id, user_id) values (:'oc', :F);
+update public.channels set shop_id = :'shop' where id = :'oc'; select pg_temp.ok((select shop_id is null from public.official_list() where id = :'oc'), 'F lie une boutique au canal d’un autre : sans effet');
+select pg_temp.refuse(format('insert into public.posts (channel_id, title, body) values (%L, ''Faux article'', ''x'')', :'oc'), 'article dans le canal d’un autre');
+select set_config('test.uid', :E, false);
+update public.channels set shop_id = :'shop' where id = :'oc';
+select pg_temp.ok((select shop_id = :'shop'::uuid from public.official_list() where id = :'oc'), 'boutique liée');
+select public.create_channel('Autre', null) as oc2 \gset
+select set_config('test.uid', :F, false); insert into public.shops (owner_id, name) values (:F, 'Chez Fay') returning id as fshop \gset
+select set_config('test.uid', :E, false);
+select pg_temp.refuse(format('update public.channels set shop_id = %L where id = %L', :'fshop', :'oc'), 'lier la boutique d’un autre');
+insert into public.posts (channel_id, title, body, cover_url) values (:'oc', 'Fermeture lundi', repeat('Texte. ', 1500), :P || :'oc' || '/94000000-0000-4000-8000-000000000001.jpg');
+select pg_temp.refuse(format('insert into public.posts (channel_id, title, body, cover_url) values (%L, ''Titre'', ''x'', %L)', :'oc', :P || :'oc2' || '/94000000-0000-4000-8000-000000000001.jpg'), 'couverture d’un autre canal');
+select pg_temp.refuse(format('insert into public.posts (channel_id, body, cover_url) values (%L, ''x'', %L)', :'oc', :P || :'oc' || '/94000000-0000-4000-8000-000000000002.jpg'), 'couverture sans titre');
+select pg_temp.refuse(format('insert into public.posts (channel_id, body) values (%L, %L)', :'oc', repeat('x', 9000)), 'message trop long sans titre');
+insert into public.posts (channel_id, title, body) values (:'oc2', 'Pas officiel', 'x');
+select set_config('test.uid', :F, false);
+select pg_temp.ok((select count(*) = 1 and min(title) = 'Fermeture lundi' from public.official_feed()), 'F lit l’article du compte suivi');
+select pg_temp.ok((select title = 'Fermeture lundi' from public.channel_posts(:'oc') limit 1), 'article dans le canal');
+select set_config('test.uid', :E, false); update public.channels set name = 'Mairie officielle' where id = :'oc';
+select set_config('test.uid', :F, false); select pg_temp.ok((select count(*) = 0 from public.official_list() where id = :'oc') and (select count(*) = 0 from public.official_feed()), 'renommé : repasse en examen');
+reset role;
