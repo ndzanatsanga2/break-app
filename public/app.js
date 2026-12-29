@@ -269,7 +269,7 @@ function list() {
   const seg = `<div class="seg act2" role="group" aria-label="Actus">${[['status', 'Statuts'], ['moments', 'Moments'], ['channels', 'Canaux'], ['officials', 'Officiels']].map(([k, n]) => `<button data-a="tab" data-v="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('')}</div>`;
   if (S.tab === 'status') return void ($('#list').innerHTML = h('Actus', ib('type', 'newstory', 'Statut texte') + ib('camera', 'storyfile', 'Photo ou vidéo')) + seg + `<div class="body">${stsHTML()}</div>`);
   if (S.tab === 'officials') return void ($('#list').innerHTML = h('Actus') + seg + `<div class="body">${ofcHTML()}</div>`);
-  if (S.tab === 'moments') return void ($('#list').innerHTML = h('Actus', ib('plus', 'mnew', 'Publier un moment')) + seg + `<div class="body">${momHTML()}</div>`);
+  if (S.tab === 'moments') return void ($('#list').innerHTML = h('Actus', ib('plus', 'mnew', 'Publier un moment')) + seg + momHTML(), momWatch());
   if (S.tab === 'channels') { $('#list').innerHTML = h('Actus', ib('plus', 'newchan', 'Créer un canal')) + seg + `<div class="find">${I('search')}<input id="cq" type="search" placeholder="Chercher un canal" aria-label="Chercher un canal" value="${esc(S.cq)}"></div><div class="body" id="crows"></div>`; return crows(); }
   if (S.tab === 'around') { $('#list').innerHTML = h('Autour', ib('map', 'armap', 'Voir la carte').replace('"ib"', '"ib only-m"') + ib('calendar-plus', 'evnew', 'Proposer un événement')) + '<div class="body" id="arw"></div>'; return aroundList(); }
   if (SHOP_TABS.includes(S.tab)) return void ($('#list').innerHTML = h('Boutique', S.tab === 'myshop' && SH.mine ? ib('plus', 'pnew', 'Nouvel article') : '') + `<div class="seg act2" role="group" aria-label="Boutique">${[['shop', 'Fil'], ['orders', 'Mes commandes'], ['myshop', 'Ma boutique']].map(([k, n]) => `<button data-a="tab" data-v="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('')}</div><div class="body" id="shw">${S.tab === 'shop' && SH.only ? '<div class="ord"><div class="row"><span class="grow s">Articles d’une seule boutique</span><button class="b sm alt" data-a="shopall">Tout le fil</button></div></div>' : ''}${shopHTML()}</div>`);
@@ -1567,74 +1567,125 @@ Object.assign(F, {
     $('#sheet').close(); toast('Commande envoyée au vendeur'); SH.orders = null; A.tab('orders');
   },
 });
-/* ---------- Moments : le fil des amis (deux personnes qui se sont écrit). Photos dans l'espace privé « moments », ouvertes par des liens temporaires. ---------- */
-const MO = { list: null, more: false, fail: false, urls: new Map(), at: 0, who: new Map(), pics: [] }, MPAGE = 30;
-const momIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', multiple: true, hidden: true }); document.body.append(momIn);
+/* ---------- Moments : fil public plein écran de photos et de vidéos courtes (60 s, 50 Mo), visible de tous les membres sauf en cas de blocage.
+   Fichiers dans l'espace privé « moments », ouverts par des liens temporaires. ---------- */
+const MO = { list: null, more: false, fail: false, busy: false, urls: new Map(), at: 0, who: new Map(), pics: [], vid: null, sound: false, io: null }, MPAGE = 12;
+const MSEL = 'id, user_id, body, photos, video, poster, created_at, moment_likes(user_id), moment_comments(id, user_id, body, created_at)';
+const VEXT = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov' };
+const momIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/mp4,video/webm,video/quicktime', multiple: true, hidden: true }); document.body.append(momIn);
+async function momFetch(older) {
+  if (Date.now() - MO.at > 5 * 3600e3) { MO.urls.clear(); MO.at = Date.now(); }  // les liens des fichiers durent 6 heures
+  let q = sb.from('moments').select(MSEL).order('created_at', { ascending: false }).limit(MPAGE); if (older) q = q.lt('created_at', older);
+  const l = await run(q), ids = [...new Set(l.flatMap(m => [m.user_id, ...m.moment_likes.map(x => x.user_id), ...m.moment_comments.map(x => x.user_id)]))].filter(i => i !== S.me.id && !MO.who.has(i));
+  if (ids.length) (await run(sb.from('profiles').select('id, name, avatar_url').in('id', ids))).forEach(p => MO.who.set(p.id, p));
+  const ps = l.flatMap(m => [...m.photos, m.video, m.poster]).filter(p => p && !MO.urls.has(p));
+  if (ps.length) (await run(sb.storage.from('moments').createSignedUrls(ps, 6 * 3600))).forEach(x => x.signedUrl && MO.urls.set(x.path, x.signedUrl));
+  return l;
+}
 async function loadMoms(older) {
-  if (Date.now() - MO.at > 5 * 3600e3) { MO.urls.clear(); MO.at = Date.now(); }  // les liens des photos durent 6 heures
+  if (older && (MO.busy || !MO.more)) return; MO.busy = true;
   try {
-    let q = sb.from('moments').select('id, user_id, body, photos, created_at, moment_likes(user_id), moment_comments(id, user_id, body, created_at)').order('created_at', { ascending: false }).limit(MPAGE);
-    if (older) q = q.lt('created_at', older); const l = await run(q);
-    const ids = [...new Set(l.flatMap(m => [m.user_id, ...m.moment_likes.map(x => x.user_id), ...m.moment_comments.map(x => x.user_id)]))].filter(i => i !== S.me.id && !MO.who.has(i));
-    if (ids.length) (await run(sb.from('profiles').select('id, name, avatar_url').in('id', ids))).forEach(p => MO.who.set(p.id, p));
-    const ps = l.flatMap(m => m.photos).filter(p => !MO.urls.has(p));
-    if (ps.length) (await run(sb.storage.from('moments').createSignedUrls(ps, 6 * 3600))).forEach(x => x.signedUrl && MO.urls.set(x.path, x.signedUrl));
-    MO.list = older ? [...MO.list, ...l] : l; MO.more = l.length === MPAGE; MO.fail = false;
-  } catch { MO.fail = true; }
+    const l = await momFetch(older), o = $('#tok');
+    if (older) { MO.list.push(...l); MO.more = l.length === MPAGE; if (o) { o.insertAdjacentHTML('beforeend', l.map(momCard).join('')); momWatch(); } return; }
+    // Déjà affiché : on met seulement les compteurs à jour, sans couper la vidéo ni perdre sa place.
+    if (MO.list && o && S.tab === 'moments') { l.forEach(n => { const m = momOf(n.id); if (m) Object.assign(m, { moment_likes: n.moment_likes, moment_comments: n.moment_comments }); }); return momPatch(); }
+    MO.list = l; MO.more = l.length === MPAGE; MO.fail = false;
+  } catch { if (!older) MO.fail = true; } finally { MO.busy = false; }
   if (S.tab === 'moments') list();
 }
-const momOf = id => MO.list?.find(m => m.id === id), momWho = id => id === S.me.id ? S.me : MO.who.get(id) || { name: 'Membre de Break' };
+const momOf = id => MO.list?.find(m => m.id === id), momWho = id => id === S.me.id ? S.me : MO.who.get(id) || { name: 'Membre de Break' }, murl = p => esc(MO.urls.get(p) || '');
 function momCard(m) {
-  const p = momWho(m.user_id), mine = m.user_id === S.me.id, L = m.moment_likes, C = [...m.moment_comments].sort((a, b) => a.created_at < b.created_at ? -1 : 1), n = m.photos.length;
-  return `<article class="card mo"><div class="row">${av(p.name, p.avatar_url, m.user_id)}<span class="grow"><b class="cut" style="display:block">${esc(p.name)}</b><span class="s mut">${ago(m.created_at)}</span></span>${mine ? ib('trash-2', 'mdel', 'Supprimer le moment', m.id) : ib('flag', 'signaler', 'Signaler', 'moment|' + m.id)}</div>
-    ${m.body ? `<p class="tx">${linkify(m.body)}</p>` : ''}${n ? `<div class="mph n${Math.min(n, 3)}">${m.photos.map(u => `<img src="${esc(MO.urls.get(u) || '')}" alt="" loading="lazy">`).join('')}</div>` : ''}
-    <div class="row"><button class="like" data-a="mlike" data-v="${m.id}" aria-pressed="${L.some(x => x.user_id === S.me.id)}" aria-label="J’aime">${I('heart')}${L.length ? nf(L.length) : ''}</button><button class="like" data-a="mcom" data-v="${m.id}" aria-label="Commenter">${I('message-circle')}${C.length ? nf(C.length) : ''}</button></div>
-    ${L.length ? `<p class="s mut">Aimé par ${L.map(x => esc(momWho(x.user_id).name)).join(', ')}</p>` : ''}
-    ${C.length ? `<div class="mcs">${C.map(c => `<p class="s"><b>${esc(momWho(c.user_id).name)}</b> ${esc(c.body)} ${c.user_id === S.me.id || mine ? `<button class="lnk" data-a="mcdel" data-v="${c.id}">Retirer</button>` : `<button class="lnk" data-a="signaler" data-v="comment|${c.id}">Signaler</button>`}</p>`).join('')}</div>` : ''}</article>`;
+  const p = momWho(m.user_id), mine = m.user_id === S.me.id, L = m.moment_likes, n = m.moment_comments.length, txt = !m.video && !m.photos.length;
+  const media = m.video ? `<video src="${murl(m.video)}" poster="${murl(m.poster)}" loop playsinline muted preload="metadata" data-a="mplay" data-v="${m.id}"></video>`
+    : m.photos.length ? `<div class="tkp">${m.photos.map(u => `<img src="${murl(u)}" alt="" loading="lazy">`).join('')}</div>${m.photos.length > 1 ? `<span class="tkn">${m.photos.length} photos</span>` : ''}` : `<div class="tkt">${linkify(m.body)}</div>`;
+  return `<article class="tk" data-id="${m.id}"><div class="tkm">${media}</div>
+    <div class="tki"><div class="row">${av(p.name, p.avatar_url, m.user_id, 'mini')}<b class="cut">${esc(p.name)}</b><span class="s">${ago(m.created_at)}</span></div>${m.body && !txt ? `<p>${linkify(m.body)}</p>` : ''}</div>
+    <div class="tkb"><button class="tkl" data-a="mlike" data-v="${m.id}" aria-pressed="${L.some(x => x.user_id === S.me.id)}" aria-label="J’aime">${I('heart')}<span>${L.length ? nf(L.length) : ''}</span></button>
+    <button class="tkc" data-a="mcom" data-v="${m.id}" aria-label="Commentaires">${I('message-circle')}<span>${n ? nf(n) : ''}</span></button>
+    ${m.video ? `<button class="tks" data-a="msound" aria-label="Activer ou couper le son">${I(MO.sound ? 'volume-2' : 'volume-x')}</button>` : ''}
+    ${mine ? `<button data-a="mdel" data-v="${m.id}" aria-label="Supprimer le moment">${I('trash-2')}</button>` : `<button data-a="signaler" data-v="moment|${m.id}" aria-label="Signaler">${I('flag')}</button>`}</div></article>`;
 }
 function momHTML() {
-  if (MO.fail) return '<div class="empty"><p>Moments indisponibles.</p><button class="b sm" data-a="mload">Réessayer</button></div>';
-  if (!MO.list) return '<div class="skel"></div><div class="skel"></div><div class="skel"></div>';
-  if (!MO.list.length) return `<div class="empty"><span class="big-i">${I('heart')}</span><h3>Partagez vos moments</h3><p class="mut">Seuls vos amis, les personnes avec qui vous vous êtes écrit, les voient.</p><button class="b sm" data-a="mnew">Publier un moment</button></div>`;
-  return MO.list.map(momCard).join('') + (MO.more ? '<button class="b sm alt more" data-a="mmore">Voir plus</button>' : '');
+  if (MO.fail) return '<div class="body"><div class="empty"><p>Moments indisponibles.</p><button class="b sm" data-a="mload">Réessayer</button></div></div>';
+  if (!MO.list) return '<div class="body"><div class="skel"></div><div class="skel"></div></div>';
+  if (!MO.list.length) return `<div class="body"><div class="empty"><span class="big-i">${I('heart')}</span><h3>Partagez vos moments</h3><p class="mut">Photos et vidéos de 60 secondes, visibles de tous les membres de Break.</p><button class="b sm" data-a="mnew">Publier un moment</button></div></div>`;
+  return `<div class="body tok" id="tok">${MO.list.map(momCard).join('')}</div>`;
 }
-function mthumbs() { const o = $('#mth'); if (o) o.innerHTML = MO.pics.map((x, i) => `<span><img src="${x.u}" alt="">${ib('x', 'mdrop', 'Retirer cette photo', i)}</span>`).join('') + (MO.pics.length < 9 ? `<button type="button" class="add" data-a="mpic" aria-label="Ajouter des photos">${I('camera')}<span class="s">Photos</span></button>` : ''); }
+// Lance la vidéo visible, arrête les autres, et charge la suite avant d'arriver au bout.
+function momWatch() {
+  const o = $('#tok'); if (!o) return; if (MO.io?.root !== o) { MO.io?.disconnect(); MO.io = new IntersectionObserver(es => es.forEach(e => {
+    const v = e.target.querySelector('video'); if (v) { if (e.isIntersecting) { v.muted = !MO.sound; v.play().catch(() => {}); } else v.pause(); }
+    if (e.isIntersecting) { const k = [...o.children].indexOf(e.target); if (k >= o.children.length - 3) loadMoms(MO.list.at(-1)?.created_at); }
+  }), { root: o, threshold: .6 }); }
+  o.querySelectorAll('.tk:not([data-w])').forEach(a => { a.dataset.w = 1; MO.io.observe(a); });
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) document.querySelectorAll('#tok video').forEach(v => v.pause()); });
+function momPatch() {
+  document.querySelectorAll('#tok .tk').forEach(a => { const m = momOf(a.dataset.id); if (!m) return; const l = a.querySelector('.tkl');
+    l.setAttribute('aria-pressed', m.moment_likes.some(x => x.user_id === S.me.id)); l.querySelector('span').textContent = m.moment_likes.length ? nf(m.moment_likes.length) : '';
+    a.querySelector('.tkc span').textContent = m.moment_comments.length ? nf(m.moment_comments.length) : ''; });
+}
+function mthumbs() {
+  const o = $('#mth'); if (!o) return;
+  o.innerHTML = (MO.vid ? `<span><img src="${MO.vid.u}" alt=""><i class="tkv">${I('play')}</i>${ib('x', 'mdrop', 'Retirer la vidéo', 'v')}</span>` : MO.pics.map((x, i) => `<span><img src="${x.u}" alt="">${ib('x', 'mdrop', 'Retirer cette photo', i)}</span>`).join(''))
+    + (!MO.vid && MO.pics.length < 9 ? `<button type="button" class="add" data-a="mpic" aria-label="Ajouter des photos ou une vidéo">${I('camera')}<span class="s">${MO.pics.length ? 'Photos' : 'Photo ou vidéo'}</span></button>` : '');
+}
+const vlen = f => new Promise(ok => { const v = document.createElement('video'), u = URL.createObjectURL(f); v.preload = 'metadata'; v.onloadedmetadata = () => { ok(v.duration); URL.revokeObjectURL(u); }; v.onerror = () => { ok(NaN); URL.revokeObjectURL(u); }; v.src = u; });
 momIn.onchange = () => guard(momIn, async () => {
-  for (const f of [...momIn.files].slice(0, 9 - MO.pics.length)) {
+  const fs = [...momIn.files], vf = fs.find(f => f.type.startsWith('video/'));
+  if (vf) {
+    if (!VEXT[vf.type]) return toast('Format de vidéo non pris en charge : MP4, WebM ou MOV'); if (vf.size > 50 * 1024 ** 2) return toast('Vidéo trop lourde : 50 Mo au plus');
+    const d = await vlen(vf); if (!(d <= 60.5)) return toast(isNaN(d) ? 'Vidéo illisible' : 'Vidéo trop longue : 60 secondes au plus');
+    const p = await poster(vf); if (!p) return toast('Vidéo illisible'); momFree(); MO.vid = { f: vf, b: p.b, u: URL.createObjectURL(p.b) }; return mthumbs();
+  }
+  if (MO.vid) momFree();
+  for (const f of fs.slice(0, 9 - MO.pics.length)) {
     const u = URL.createObjectURL(f), i = new Image(); i.src = u;
     try { await i.decode(); const { b } = await toBlob(i, i.naturalWidth, i.naturalHeight, 1280); MO.pics.push({ b, u: URL.createObjectURL(b) }); mthumbs(); } catch { toast('Image illisible'); } finally { URL.revokeObjectURL(u); }
   }
 });
-const momFree = () => { MO.pics.forEach(x => URL.revokeObjectURL(x.u)); MO.pics = []; };
+const momFree = () => { MO.pics.forEach(x => URL.revokeObjectURL(x.u)); MO.pics = []; if (MO.vid) URL.revokeObjectURL(MO.vid.u); MO.vid = null; };
+function momComments(id) {
+  const m = momOf(id); if (!m) return; const C = [...m.moment_comments].sort((a, b) => a.created_at < b.created_at ? -1 : 1), mine = m.user_id === S.me.id;
+  sheet(`Commentaires${C.length ? ' · ' + C.length : ''}`, `${C.length ? `<div class="mcs">${C.map(c => `<p class="s"><b>${esc(momWho(c.user_id).name)}</b> ${esc(c.body)} ${c.user_id === S.me.id || mine ? `<button class="lnk" data-a="mcdel" data-v="${c.id}|${id}">Retirer</button>` : `<button class="lnk" data-a="signaler" data-v="comment|${c.id}">Signaler</button>`}</p>`).join('')}</div>` : '<p class="mut">Aucun commentaire pour l’instant.</p>'}
+    <form data-f="mcomment"><input type="hidden" id="mci" value="${esc(id)}"><label>Votre commentaire<textarea id="mct" rows="2" maxlength="500"></textarea></label><button class="b">Envoyer</button></form>`);
+}
 Object.assign(A, {
   mload: () => { MO.fail = false; MO.list = null; list(); return loadMoms(); },
-  mmore: () => loadMoms(MO.list.at(-1).created_at),
-  mnew() { momFree(); sheet('Nouveau moment', `<form data-f="moment"><label>Texte<textarea id="mtx" rows="4" maxlength="2000" placeholder="Que voulez-vous partager ?"></textarea></label><div class="pth" id="mth"></div><button class="b">Publier</button><p class="s mut">Visible par vos amis : les personnes avec qui vous vous êtes écrit, sauf celles que vous avez bloquées.</p></form>`); mthumbs(); },
+  mnew() { momFree(); sheet('Nouveau moment', `<form data-f="moment"><div class="pth" id="mth"></div><label>Texte<textarea id="mtx" rows="3" maxlength="2000" placeholder="Une légende, ou quelques mots"></textarea></label><button class="b">Publier</button><p class="s mut">Visible de tous les membres de Break, sauf des personnes que vous avez bloquées. Vidéo : 60 secondes et 50 Mo au plus.</p></form>`); mthumbs(); },
   mpic() { momIn.value = ''; momIn.click(); },
-  mdrop(i) { const [x] = MO.pics.splice(+i, 1); if (x) URL.revokeObjectURL(x.u); mthumbs(); },
+  mdrop(i) { if (i === 'v') { URL.revokeObjectURL(MO.vid.u); MO.vid = null; } else { const [x] = MO.pics.splice(+i, 1); if (x) URL.revokeObjectURL(x.u); } mthumbs(); },
+  mplay(id) { const v = $(`#tok [data-id="${id}"] video`); if (v) v.paused ? v.play().catch(() => {}) : v.pause(); },
+  msound() { MO.sound = !MO.sound; document.querySelectorAll('#tok video').forEach(v => { v.muted = !MO.sound; }); document.querySelectorAll('#tok .tks').forEach(b => { b.innerHTML = I(MO.sound ? 'volume-2' : 'volume-x'); }); },
   async mlike(id) {
     const m = momOf(id); if (!m) return; const on = m.moment_likes.some(x => x.user_id === S.me.id);
     await run(on ? sb.from('moment_likes').delete().eq('moment_id', id).eq('user_id', S.me.id) : sb.from('moment_likes').insert({ moment_id: id, user_id: S.me.id }));
-    m.moment_likes = on ? m.moment_likes.filter(x => x.user_id !== S.me.id) : [...m.moment_likes, { user_id: S.me.id }]; list();
+    m.moment_likes = on ? m.moment_likes.filter(x => x.user_id !== S.me.id) : [...m.moment_likes, { user_id: S.me.id }]; momPatch();
   },
-  mcom(id) { sheet('Commenter', `<form data-f="mcomment"><input type="hidden" id="mci" value="${esc(id)}"><label>Commentaire<textarea id="mct" rows="3" maxlength="500"></textarea></label><button class="b">Envoyer</button></form>`); setTimeout(() => $('#mct')?.focus(), 50); },
-  async mcdel(id) { await run(sb.from('moment_comments').delete().eq('id', id)); toast('Commentaire retiré'); loadMoms(); },
-  mdel(id) { sheet('Supprimer le moment ?', `<p class="mut">Il disparaît pour tous vos amis, avec ses photos, ses J’aime et ses commentaires.</p><button class="b miss" data-a="mdelok" data-v="${esc(id)}">Supprimer</button>`); },
-  async mdelok(id) { const m = momOf(id); if (m?.photos.length) await run(sb.storage.from('moments').remove(m.photos)); await run(sb.from('moments').delete().eq('id', id)); $('#sheet').close(); toast('Moment supprimé'); loadMoms(); },
+  mcom: momComments,
+  async mcdel(v) { const [c, id] = v.split('|'); await run(sb.from('moment_comments').delete().eq('id', c)); const m = momOf(id); if (m) m.moment_comments = m.moment_comments.filter(x => x.id !== c); momPatch(); momComments(id); },
+  mdel(id) { sheet('Supprimer le moment ?', `<p class="mut">Il disparaît pour tout le monde, avec ses photos ou sa vidéo, ses J’aime et ses commentaires.</p><button class="b miss" data-a="mdelok" data-v="${esc(id)}">Supprimer</button>`); },
+  async mdelok(id) {
+    const m = momOf(id), f = m ? [...m.photos, m.video, m.poster].filter(Boolean) : []; if (f.length) await run(sb.storage.from('moments').remove(f));
+    await run(sb.from('moments').delete().eq('id', id)); $('#sheet').close(); toast('Moment supprimé'); MO.list = MO.list?.filter(x => x.id !== id); $(`#tok [data-id="${id}"]`)?.remove();
+  },
 });
 Object.assign(F, {
   async moment() {
-    const body = $('#mtx').value.trim() || null, id = crypto.randomUUID(), box = sb.storage.from('moments'), photos = [];
-    if (!body && !MO.pics.length) { toast('Écrivez quelques mots ou ajoutez une photo'); return $('#mtx').focus(); }
+    const body = $('#mtx').value.trim() || null, id = crypto.randomUUID(), box = sb.storage.from('moments'), sent = [], up = async (b, ext, type) => { const p = `${S.me.id}/${id}/${crypto.randomUUID()}.${ext}`; await run(box.upload(p, b, { contentType: type })); sent.push(p); return p; };
+    if (!body && !MO.pics.length && !MO.vid) { toast('Ajoutez une photo, une vidéo ou quelques mots'); return $('#mtx').focus(); }
     try {
-      for (const x of MO.pics) { const p = `${S.me.id}/${id}/${crypto.randomUUID()}.jpg`; await run(box.upload(p, x.b, { contentType: 'image/jpeg' })); photos.push(p); }
-      await run(sb.from('moments').insert({ id, user_id: S.me.id, body, photos }));
-    } catch (e) { if (photos.length) box.remove(photos).then(() => {}); throw e; }
-    momFree(); $('#sheet').close(); toast('Moment publié'); loadMoms();
+      let row = { id, user_id: S.me.id, body, photos: [] };
+      if (MO.vid) { toast('Envoi de la vidéo…'); const poster = await up(MO.vid.b, 'jpg', 'image/jpeg'), video = await up(MO.vid.f, VEXT[MO.vid.f.type], MO.vid.f.type); row = { ...row, video, poster }; }
+      else for (const x of MO.pics) row.photos.push(await up(x.b, 'jpg', 'image/jpeg'));
+      await run(sb.from('moments').insert(row));
+    } catch (e) { if (sent.length) box.remove(sent).then(() => {}); throw e; }
+    momFree(); $('#sheet').close(); toast('Moment publié'); MO.list = null; list(); loadMoms();
   },
   async mcomment() {
-    const body = $('#mct').value.trim(); if (!body) return $('#mct').focus();
-    await run(sb.from('moment_comments').insert({ moment_id: $('#mci').value, user_id: S.me.id, body })); $('#sheet').close(); loadMoms();
+    const body = $('#mct').value.trim(), id = $('#mci').value; if (!body) return $('#mct').focus();
+    const c = await run(sb.from('moment_comments').insert({ moment_id: id, user_id: S.me.id, body }).select('id, user_id, body, created_at').single());
+    const m = momOf(id); if (m) m.moment_comments = [...m.moment_comments, c]; momPatch(); momComments(id);
   },
 });
 /* ---------- Comptes officiels : canaux vérifiés par la modération, avec des articles et un lien vers la boutique du propriétaire. ---------- */
