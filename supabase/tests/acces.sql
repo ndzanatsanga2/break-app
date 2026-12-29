@@ -604,3 +604,26 @@ select set_config('test.uid', :B, false); select public.group_invite(:'grp2', 'n
 select set_config('test.uid', :G, false);
 select pg_temp.refuse(format('select public.join_group(%L)', :'code'), 'ancien lien après changement');
 reset role;
+-- Messages éphémères et programmés
+set role authenticated; select set_config('test.uid', :A, false);
+select public.set_ttl(:'conv', 86400);
+insert into public.messages (conversation_id, sender_id, body) values (:'conv', :A, 'Éphémère') returning id as eph \gset
+select pg_temp.ok((select expires_at between now() + interval '23 hours' and now() + interval '25 hours' from public.messages where id = :'eph'), 'le message reçoit sa date d’effacement');
+select pg_temp.refuse('select public.set_ttl(' || quote_literal(:'conv') || ', 60)', 'durée non prévue');
+select set_config('test.uid', :C, false);
+select pg_temp.refuse(format('select public.set_ttl(%L, 3600)', :'grp2'), 'un membre change la durée du groupe');
+select pg_temp.refuse(format('select public.set_ttl(%L, 3600)', :'conv'), 'changer la durée d’une discussion étrangère');
+select set_config('test.uid', :A, false); select public.set_ttl(:'conv', null);
+insert into public.scheduled_messages (id, conversation_id, sender_id, body, send_at) values ('96000000-0000-4000-8000-000000000001', :'conv', :A, 'Joyeux anniversaire', now() + interval '2 hours');
+select pg_temp.refuse(format('insert into public.scheduled_messages (id, conversation_id, sender_id, body, send_at) values (gen_random_uuid(), %L, %L, ''x'', now())', :'conv', :A), 'programmer dans le passé');
+select pg_temp.refuse(format('insert into public.scheduled_messages (id, conversation_id, sender_id, body, send_at) values (gen_random_uuid(), %L, %L, ''x'', now() + interval ''40 days'')', :'conv', :A), 'programmer à plus d’un mois');
+select pg_temp.refuse(format('update public.scheduled_messages set send_at = now()'), 'avancer un message programmé sans le refaire');
+select set_config('test.uid', :B, false);
+select pg_temp.ok((select count(*) = 0 from public.scheduled_messages), 'B ne voit pas le message programmé de A');
+select set_config('test.uid', :C, false);
+select pg_temp.refuse(format('insert into public.scheduled_messages (id, conversation_id, sender_id, body, send_at) values (gen_random_uuid(), %L, %L, ''x'', now() + interval ''1 hour'')', :'conv', :C), 'programmer dans une discussion étrangère');
+reset role;
+update public.scheduled_messages set send_at = now() - interval '1 second'; update public.messages set expires_at = now() - interval '1 second' where id = :'eph';
+select private.tick_messages();
+select pg_temp.ok(exists (select 1 from public.messages where id = '96000000-0000-4000-8000-000000000001' and sender_id = :A) and not exists (select 1 from public.scheduled_messages), 'le message programmé part à l’heure');
+select pg_temp.ok(not exists (select 1 from public.messages where id = :'eph'), 'le message éphémère disparaît');
