@@ -506,3 +506,41 @@ select pg_temp.ok((select title = 'Fermeture lundi' from public.channel_posts(:'
 select set_config('test.uid', :E, false); update public.channels set name = 'Mairie officielle' where id = :'oc';
 select set_config('test.uid', :F, false); select pg_temp.ok((select count(*) = 0 from public.official_list() where id = :'oc') and (select count(*) = 0 from public.official_feed()), 'renommé : repasse en examen');
 reset role;
+-- Suppressions de son côté : A et B discutent (conv), E vend à F, Hana supprime son compte.
+reset role; delete from public.blocks; insert into public.calls (id, conversation_id, started_by, ended_at) values ('95000000-0000-4000-8000-000000000001', :'conv', :A, now());
+set role authenticated; select set_config('test.uid', :A, false);
+select count(*) as na from public.messages where conversation_id = :'conv' \gset
+select public.hide_message((select id from public.messages where conversation_id = :'conv' order by created_at limit 1));
+select pg_temp.ok((select count(*) = :na - 1 from public.messages where conversation_id = :'conv'), 'message supprimé pour moi');
+select id as mab from public.messages where conversation_id = :'conv' order by created_at desc limit 1 \gset
+select set_config('test.uid', :C, false); select pg_temp.refuse(format('select public.hide_message(%L)', :'mab'), 'C masque un message qu’il ne voit pas');
+select set_config('test.uid', :B, false); select count(*) as nb from public.messages where conversation_id = :'conv' \gset
+select pg_temp.ok(:nb >= :na, 'B garde le message');
+select set_config('test.uid', :A, false); select public.hide_calls(array['95000000-0000-4000-8000-000000000001'::uuid]);
+select pg_temp.ok((select count(*) = 0 from public.my_calls() where id = '95000000-0000-4000-8000-000000000001'), 'appel retiré de mon historique');
+select set_config('test.uid', :B, false); select pg_temp.ok((select count(*) = 1 from public.my_calls() where id = '95000000-0000-4000-8000-000000000001'), 'B garde l’appel');
+select set_config('test.uid', :A, false); select public.clear_conversation(:'conv');
+select pg_temp.ok((select count(*) = 0 from public.messages where conversation_id = :'conv') and (select count(*) = 0 from public.my_conversations() where id = :'conv'), 'discussion effacée de mon côté');
+select set_config('test.uid', :B, false); select pg_temp.ok((select count(*) = :nb from public.messages where conversation_id = :'conv'), 'B garde tout l’historique');
+select pg_temp.refuse('update public.members set cleared_at = null', 'effacer sans passer par la fonction');
+insert into public.messages (conversation_id, sender_id, body) values (:'conv', :B, 'Tu es là ?');
+select set_config('test.uid', :A, false);
+select pg_temp.ok((select count(*) = 1 from public.messages where conversation_id = :'conv') and (select unread = 1 from public.my_conversations() where id = :'conv'), 'la discussion revient avec le nouveau message seulement');
+-- Commandes et boutique
+select set_config('test.uid', :F, false); select count(*) as nf from public.orders \gset
+select public.hide_order(:'ord'); select pg_temp.ok((select count(*) = :nf - 1 from public.orders), 'commande livrée retirée de ma liste');
+select set_config('test.uid', :E, false); select pg_temp.ok((select count(*) = 1 from public.orders where id = :'ord'), 'le commerçant la garde');
+update public.products set active = true;
+select set_config('test.uid', :F, false); select public.place_order('91000000-0000-4000-8000-000000000001', 1, '+22501020304', 'Abidjan') as ord3 \gset
+select pg_temp.refuse(format('select public.hide_order(%L)', :'ord3'), 'retirer une commande en cours');
+select set_config('test.uid', :E, false);
+select pg_temp.refuse(format('delete from public.shops where id = %L', :'shop'), 'fermer la boutique avec une commande en cours');
+select public.set_order_status(:'ord3', 'refused'); delete from public.shops where id = :'shop';
+select pg_temp.ok((select count(*) = 0 from public.shops where owner_id = :E), 'boutique fermée');
+-- Compte
+select set_config('test.uid', :H8, false);
+select pg_temp.refuse('select public.delete_account(''oui'')', 'supprimer son compte sans confirmer');
+select public.delete_account('SUPPRIMER');
+reset role;
+select pg_temp.ok(not exists (select 1 from auth.users where id = :H8) and not exists (select 1 from public.profiles where id = :H8) and not exists (select 1 from public.members where user_id = :H8), 'compte et données supprimés');
+select pg_temp.ok(exists (select 1 from public.conversations where id = :'ch'), 'la discussion reste pour l’autre');
