@@ -212,4 +212,4 @@ input[type=checkbox]{width:24px;height:24px;accent-color:var(--acc);flex:none;pa
 .card.art{text-align:left;width:auto}.card.art img,.artv img{width:100%;max-height:260px;object-fit:cover;border-radius:10px;background:var(--bg)}.card.art b,.art2 b{font-weight:700;font-size:16.5px}
 .art2{display:grid;gap:4px;text-align:left}.art2 .lire{color:var(--acc);font-weight:600}.artv{display:grid;gap:10px}
 /* Mini-programmes */
-.mpd[open]{display:flex;flex-direction:column;padding:0;background:var(--bg);color:var(--ink)}.mpd .bar{flex:none;display:flex;gap:10px;align-items:center;padding:max(8px,env(safe-area-inset-top)) 12px 8px;border-bottom:1px solid var(--line)}.mpd iframe{flex:1;width:100%;border:0;background:#fff}
+.mpd[open]{display:flex;flex-direction:column;padding:0;margin:0;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;border:0;background:var(--bg);color:var(--ink)}.mpd .bar{flex:none;display:flex;gap:10px;align-items:center;padding:max(8px,env(safe-area-inset-top)) 12px 8px;border-bottom:1px solid var(--line)}.mpd iframe{flex:1;min-height:0;width:100%;border:0;display:block}

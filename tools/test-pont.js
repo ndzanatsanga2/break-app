@@ -11,6 +11,7 @@ ok(mpCheck(sans, msg('__proto__', {}), [], 0) === 'Méthode inconnue', 'nom pié
 ok(mpCheck(sans, msg('toString', {}), [], 0) === 'Méthode inconnue', 'méthode héritée refusée');
 ok(mpCheck(sans, msg('profil.nom'), [], 0) === 'Permission non déclarée par ce programme', 'profil sans permission déclarée');
 ok(mpCheck(avec, msg('profil.nom'), [], 0) === null, 'profil avec permission déclarée');
+ok(mpCheck(sans, msg('taux.devises'), [], 0) === null, 'taux de change sans permission');
 ok(mpCheck(sans, msg('partager.discussion', { text: 'x' }), [], 0) !== null, 'partage sans permission déclarée');
 ok(mpCheck(sans, { pont: 1, id: 'x', method: 'ui.toast' }, [], 0) === 'Message ignoré', 'identifiant invalide ignoré');
 ok(mpCheck(sans, null, [], 0) === 'Message ignoré' && mpCheck(sans, 'texte', [], 0) === 'Message ignoré', 'message quelconque ignoré');

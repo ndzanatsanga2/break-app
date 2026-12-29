@@ -1757,12 +1757,12 @@ function chanExtra(c) {
 /* ---------- Mini-programmes : petites applications du dépôt (public/mp/), ouvertes dans une fenêtre isolée (sandbox sans allow-same-origin, sans réseau).
    Elles ne parlent à Break que par un pont de messages : méthodes en liste fermée, permissions déclarées ici et accordées par la personne. ---------- */
 const MPS = [
-  { id: 'convertisseur', name: 'Convertisseur FCFA', about: 'FCFA ⇄ euro, au taux fixe', icon: 'repeat', perms: [] },
+  { id: 'convertisseur', name: 'Convertisseur de devises', about: 'FCFA, euro, naira, dollar… plus de 160 devises', icon: 'repeat', perms: [] },
   { id: 'courses', name: 'Liste de courses', about: 'Une liste gardée sur cet appareil, à envoyer à vos proches', icon: 'check-check', perms: ['profil', 'partager'] },
 ];
 const PERMS = { profil: 'connaître votre nom et votre photo de profil', partager: 'préparer un message à envoyer dans la discussion de votre choix' };
 // pont:debut — règles du pont, sans effet de bord (testées par tools/test-pont.js)
-const MP_METHODS = { 'ui.toast': null, 'ui.close': null, 'stockage.lire': null, 'stockage.ecrire': null, 'profil.nom': 'profil', 'partager.discussion': 'partager', 'ouvrir.boutique': null, 'ouvrir.canal': null };
+const MP_METHODS = { 'ui.toast': null, 'ui.close': null, 'stockage.lire': null, 'stockage.ecrire': null, 'profil.nom': 'profil', 'partager.discussion': 'partager', 'ouvrir.boutique': null, 'ouvrir.canal': null, 'taux.devises': null };
 function mpCheck(p, d, hits, now) {
   if (!d || typeof d !== 'object' || d.pont !== 1 || !Number.isInteger(d.id)) return 'Message ignoré';
   if (!Object.hasOwn(MP_METHODS, d.method)) return 'Méthode inconnue';
@@ -1788,9 +1788,20 @@ function mpAsk(p, k) {
     $('#sheet').addEventListener('close', () => MP.answer && MP.answer(false), { once: true });
   });
 }
+// Taux de change publics (ExchangeRate-API), demandés par Break et gardés 12 heures : le mini-programme, lui, n'a pas de réseau. Le FCFA garde sa parité fixe.
+const FCFA = { EUR: 1, XOF: 655.957, XAF: 655.957 }, oldRates = () => { try { return JSON.parse(mem.get('taux')); } catch { return null; } };
+async function mpRates() {
+  const c = oldRates(); if (c && Date.now() - c.at < 12 * 3600e3) return c.v;
+  try {
+    const r = await fetch('https://open.er-api.com/v6/latest/EUR').then(x => x.json()); if (r?.result !== 'success') throw Error('taux');
+    const t = Object.fromEntries(Object.entries(r.rates || {}).filter(([k, n]) => /^[A-Z]{3}$/.test(k) && Number.isFinite(n) && n > 0));
+    const v = { base: 'EUR', maj: r.time_last_update_unix * 1000, taux: { ...t, ...FCFA } }; mem.set('taux', JSON.stringify({ at: Date.now(), v })); return v;
+  } catch { return c ? { ...c.v, ancien: true } : { base: 'EUR', maj: null, taux: FCFA, horsLigne: true }; }
+}
 async function mpRun(p, m, x) {
   if (m === 'ui.toast') return void toast(String(x?.text ?? '').slice(0, 200));
   if (m === 'ui.close') return void mpClose();
+  if (m === 'taux.devises') return mpRates();
   if (m === 'stockage.lire') { if (!MP_KEY.test(x?.key || '')) throw Error('Clé invalide'); return mpData(p.id)[x.key] ?? null; }
   if (m === 'stockage.ecrire') {
     if (!MP_KEY.test(x?.key || '')) throw Error('Clé invalide'); const o = mpData(p.id); if (x.value == null) delete o[x.key]; else o[x.key] = x.value;

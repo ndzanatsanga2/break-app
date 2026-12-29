@@ -1,11 +1,14 @@
 <!DOCTYPE html>
-<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Convertisseur FCFA</title><link rel="stylesheet" href="/mp/style.css"></head>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Convertisseur de devises</title><link rel="stylesheet" href="/mp/style.css"></head>
 <body>
-<h1>FCFA ⇄ euro</h1>
-<p class="mut">Taux fixe : 1 € = 655,957 FCFA (franc CFA de l’Afrique de l’Ouest et de l’Afrique centrale).</p>
-<label>Montant en FCFA<input id="xof" type="number" inputmode="decimal" min="0" placeholder="10000"></label>
-<label>Montant en euros<input id="eur" type="number" inputmode="decimal" min="0" step="0.01" placeholder="15,24"></label>
+<h1>Convertisseur de devises</h1>
+<label>Montant<input id="mt" type="number" inputmode="decimal" min="0" step="any" value="10000"></label>
+<label>De<select id="de"></select></label>
+<div class="row"><button class="alt grow" id="inv" type="button">⇅ Inverser</button></div>
+<label>Vers<select id="vers"></select></label>
 <p class="big" id="res" aria-live="polite"></p>
+<p class="mut" id="taux"></p>
+<p class="mut" id="src">Chargement des taux…</p>
 <button class="alt" id="fin" type="button">Fermer</button>
 <script src="/mp/pont.js"></script><script src="/mp/convertisseur/app.js"></script>
 </body></html>

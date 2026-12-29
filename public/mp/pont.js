@@ -14,5 +14,6 @@
     lire: key => call('stockage.lire', { key }), ecrire: (key, value) => call('stockage.ecrire', { key, value }),
     nom: () => call('profil.nom'), partager: text => call('partager.discussion', { text }),
     boutique: id => call('ouvrir.boutique', { id }), canal: id => call('ouvrir.canal', { id }),
+    taux: () => call('taux.devises'),
   };
 })();
