@@ -161,7 +161,7 @@ setTimeout(() => { if (S.me) return; let uid; try { uid = JSON.parse(localStorag
 function signedOut() { opening = null; AR.pos = AR.evs = AR.friends = null; Object.assign(SH, { feed: null, orders: null, mine: undefined, prods: null, inbox: null }); Object.assign(MO, { list: null, at: 0, scope: 'all', one: null }); FOL.ids = null; Object.assign(OF, { feed: null, list: null }); SH.only = null; MO.who.clear(); MO.urls.clear(); ['partage', 'position'].forEach(k => mem.set(k, null)); E2E.reset(); mem.set('appareils', null); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('ck-', 'ck.'))).catch(() => {}); down = false; clearTimeout(dt); clearTimeout(kt); ['cache', 'msg-', 'clair-'].forEach(k => DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound(k, k + '\uffff'))).catch(() => {})); mem.set('contacts', null); mem.set('fonds', null); fondUrls.clear(); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('fond-', 'fond.'))).catch(() => {}); found = null; if (rec) stopRec(false); stopVoice(); ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); if (call) endCall(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
 // Lien d'invitation : https://…/?u=identifiant, gardé pendant la connexion.
 const store = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
-function invite() { const e = store.get('ecran'); if (e) { store.set('ecran', null); try { const x = JSON.parse(e); if (x.chat && conv(x.chat)) openChat(x.chat); else if (x.chan) A.chan(x.chan); else if (x.tab !== 'chats') A.tab(x.tab); } catch {} } if (store.get('pause')) { store.set('pause', null); loadPause().then(() => S.pause && sheets.pz()); } const m = store.get('ouvrir'); if (m) { store.set('ouvrir', null); if (store.get('repondre')) loadCalls(); if (conv(m)) return openChat(m); } const c = store.get('canal'); if (c) { store.set('canal', null); return A.chan(c); } const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
+function invite() { const e = store.get('ecran'); if (e) { store.set('ecran', null); try { const x = JSON.parse(e); if (x.chat && conv(x.chat)) openChat(x.chat); else if (x.chan) A.chan(x.chan); else if (x.shop) A.goshop(x.shop); else if (x.tab !== 'chats') A.tab(x.tab); } catch {} } if (store.get('pause')) { store.set('pause', null); loadPause().then(() => S.pause && sheets.pz()); } const m = store.get('ouvrir'); if (m) { store.set('ouvrir', null); if (store.get('repondre')) loadCalls(); if (conv(m)) return openChat(m); } const c = store.get('canal'); if (c) { store.set('canal', null); return A.chan(c); } const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
 
 /* ---------- Données ---------- */
 async function all(make) { const out = []; for (let i = 0; ; i += 1000) { const r = await run(make().range(i, i + 999)); out.push(...r); if (r.length < 1000) return out; } }
@@ -263,7 +263,7 @@ function list() {
   if (S.tab === 'chats') { $('#list').innerHTML = h('Discussions', ib('search', 'gfind', 'Rechercher dans Break') + ib('layout-grid', 'mps', 'Mini-programmes') + ib('plus', 'new', 'Nouvelle discussion')) + `<div class="find">${I('search')}<input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher" value="${esc(S.q)}"></div><div class="body"><div id="pz"></div><div class="chips">${[['all', 'Toutes'], ['new', 'Non lues'], ['grp', 'Groupes']].map(([k, l]) => `<button data-a="filter" data-v="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join('')}</div><div id="nudge"></div><div id="rows"></div></div>`; nudge(); pauseCard(); return rows(); }
   if (S.tab === 'settings') return void ($('#list').innerHTML = h('Profil') + `<div class="body"><button class="it" data-a="edit">${av(S.me.name, S.me.avatar_url, S.me.id, 'av xl')}<span class="grow"><b class="cut" style="display:block;font-size:20px">${esc(S.me.name)}</b><span class="sub">@${esc(S.me.handle)}</span>${S.me.about ? `<span class="s" style="display:block">${esc(S.me.about)}</span>` : ''}</span>${I('chevron-right')}</button>
     ${[[['palette', 'look', 'Apparence', THEMES.find(t => t[0] === (mem.get('theme') || 'majorelle'))?.[1] || ''], [pushed() ? 'bell' : 'bell-off', 'notif', 'Notifications', pushed() ? 'Activées sur cet appareil' : 'Désactivées sur cet appareil'], ['lock', 'verrou', 'Verrouiller Break', LOCK.cfg() ? (LOCK.cfg().bio ? 'Activé, avec empreinte ou visage' : 'Activé') : 'Code, mot de passe, empreinte ou visage'], ['gauge', 'eco', 'Économie de données', ECO[ecoMode()] + (eco() ? ' · active' : '')]],
-      [['users', 'myprof', 'Mon profil public', 'Abonnés, abonnements et moments'], ['smartphone', 'devices', 'Mes appareils', 'Clés de chiffrement'], ['book-user', 'contacts', 'Mes contacts', 'Téléphone et Google'], ['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], ['ban', 'blocked', 'Personnes bloquées', S.blocks.length ? S.blocks.length + (S.blocks.length > 1 ? ' personnes' : ' personne') : 'Aucune']],
+      [['users', 'myprof', 'Mon profil public', 'Abonnés, abonnements et moments'], ['smartphone', 'devices', 'Mes appareils', 'Clés de chiffrement'], ['book-user', 'contacts', 'Mes contacts', 'Téléphone et Google'], ['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], ['qr-code', 'myqr', 'Mon code QR', 'À faire scanner, ou scanner un code'], ['ban', 'blocked', 'Personnes bloquées', S.blocks.length ? S.blocks.length + (S.blocks.length > 1 ? ' personnes' : ' personne') : 'Aucune']],
       [...(S.set.moderator ? [['shield', 'moderation', 'Modération', S.set.open_reports > 0 ? S.set.open_reports + ' à examiner' : 'Rien à examiner']] : []), ['smartphone', 'install', 'Installer Break', 'Sur téléphone, tablette et ordinateur'], ['info', 'about', 'À propos', 'Confidentialité et crédits photo']]].map(g => `<div class="box">${g.map(([i, a, t, d]) => `<button class="it" data-a="${a}"><span class="ib">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub"><span class="cut">${d}</span></span></span></button>`).join('')}</div>`).join('')}
     <div class="box"><button class="it miss" data-a="logout"><span class="ib">${I('log-out')}</span><b>Se déconnecter</b></button><button class="it miss" data-a="delacct"><span class="ib">${I('trash-2')}</span><b>Supprimer mon compte</b></button></div></div>`);
   const seg = `<div class="seg act2" role="group" aria-label="Actus">${[['status', 'Statuts'], ['moments', 'Moments'], ['channels', 'Canaux'], ['officials', 'Officiels']].map(([k, n]) => `<button data-a="tab" data-v="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('')}</div>`;
@@ -1503,7 +1503,7 @@ function shopHTML() {
   if (SH.mine === undefined) return sk;
   if (!SH.mine) return none('package', 'Vendez sur Break', 'Ouvrez votre boutique, publiez vos articles avec photo et prix, puis suivez vos commandes.', '<button class="b sm" data-a="shopedit">Ouvrir ma boutique</button>');
   if (!SH.prods) return sk; const wait = SH.inbox.filter(x => x.status === 'pending' || x.status === 'accepted');
-  return `<button class="it" data-a="shopedit"><span class="ib">${I('shopping-bag')}</span><span class="grow"><b class="cut" style="display:block">${esc(SH.mine.name)}</b><span class="s mut">Modifier la boutique</span></span></button>
+  return `<button class="it" data-a="shopedit"><span class="ib">${I('shopping-bag')}</span><span class="grow"><b class="cut" style="display:block">${esc(SH.mine.name)}</b><span class="s mut">Modifier la boutique</span></span></button><button class="it" data-a="shopqr" data-v="${SH.mine.id}"><span class="ib">${I('qr-code')}</span><span class="grow"><b>Code QR de la boutique</b><span class="s mut">À afficher au comptoir ou sur vos affiches</span></span></button>
     <h3 class="shsub">Commandes reçues${wait.length ? ' · ' + wait.length + ' à traiter' : ''}</h3>${SH.inbox.length ? SH.inbox.map(x => orow(x, true)).join('') : '<p class="s mut shsub">Aucune commande pour l’instant.</p>'}
     <h3 class="shsub">Mes articles</h3>${SH.prods.map(p => `<button class="it" data-a="pedit" data-v="${p.id}"><img class="pt" src="${esc(p.photos[0])}" alt=""><span class="grow"><b class="cut" style="display:block">${esc(p.title)}</b><span class="s mut">${fcfa(p.price)}${p.active ? '' : ' · Retiré de la vente'}</span></span>${I('pencil')}</button>`).join('') || '<p class="s mut shsub">Aucun article.</p>'}
     <button class="b sm more" data-a="pnew">Ajouter un article</button>`;
@@ -1758,7 +1758,7 @@ Object.assign(F, {
 const artTop = p => `${p.cover_url ? `<img class="shot" src="${esc(p.cover_url)}" alt="" loading="lazy">` : ''}<button class="art2" data-a="article" data-v="${p.id}"><b>${esc(p.title)}</b><span class="s mut">${esc(artText(p.body, 200))}</span><span class="s lire">Lire l’article</span></button>`;
 function chanExtra(c) {
   const o = (i, a, t, v = '') => `<button class="opt" data-a="${a}" data-v="${esc(v)}">${I(i)}<b>${t}</b></button>`;
-  return (c.shop_id ? o('shopping-bag', 'shopof', 'Voir la boutique', c.shop_id) : '') + (!c.mine ? '' : o('newspaper', 'artnew', 'Écrire un article') + o('shopping-bag', 'chanshop', c.shop_id ? 'Délier ma boutique' : 'Lier ma boutique')
+  return o('qr-code', 'chanqr', 'Code QR du canal', c.id) + (c.shop_id ? o('shopping-bag', 'shopof', 'Voir la boutique', c.shop_id) : '') + (!c.mine ? '' : o('newspaper', 'artnew', 'Écrire un article') + o('shopping-bag', 'chanshop', c.shop_id ? 'Délier ma boutique' : 'Lier ma boutique')
     + ((c.official || 'none') === 'none' ? o('badge-check', 'askofc', 'Demander le statut officiel') : `<p class="s mut" style="padding:6px 10px">${c.official === 'yes' ? 'Compte officiel vérifié. Le renommer le fait repasser en examen.' : 'Statut officiel : demande en cours d’examen par la modération.'}</p>`));
 }
 /* ---------- Mini-programmes : petites applications du dépôt (public/mp/), ouvertes dans une fenêtre isolée (sandbox sans allow-same-origin, sans réseau).
@@ -1949,6 +1949,87 @@ Object.assign(A, {
   myprof: () => profSheet(S.me.id),
   mscope(k) { if (MO.scope === k) return; MO.scope = k; MO.one = null; MO.list = null; list(); loadMoms(); },
 });
+// qr:debut
+/* Code QR (ISO 18004), mode octets, correction M, versions 1 à 10 : assez pour un lien Break. Rendu en SVG. */
+const QR = (() => {
+  const EXP = new Uint8Array(512), LOG = new Uint8Array(256);
+  for (let i = 0, x = 1; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 256) x ^= 0x11D; }
+  for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
+  const mul = (a, b) => a && b ? EXP[LOG[a] + LOG[b]] : 0, bit = (x, i) => (x >>> i & 1) === 1;
+  const ECC = [0, 10, 16, 26, 18, 24, 16, 18, 22, 22, 26], NB = [0, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5];
+  const raw = v => { let r = (16 * v + 128) * v + 64; if (v >= 2) { const n = Math.floor(v / 7) + 2; r -= (25 * n - 10) * n - 55; if (v >= 7) r -= 36; } return r; };
+  const dataCw = v => Math.floor(raw(v) / 8) - ECC[v] * NB[v];
+  function div(d) { const r = new Array(d).fill(0); r[d - 1] = 1; let root = 1; for (let i = 0; i < d; i++) { for (let j = 0; j < d; j++) { r[j] = mul(r[j], root); if (j + 1 < d) r[j] ^= r[j + 1]; } root = mul(root, 2); } return r; }
+  function rem(data, dv) { const r = new Array(dv.length).fill(0); for (const b of data) { const f = b ^ r.shift(); r.push(0); dv.forEach((c, i) => { r[i] ^= mul(c, f); }); } return r; }
+  const MASK = [(x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, x => x % 3 === 0, (x, y) => (x + y) % 3 === 0, (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0,
+    (x, y) => x * y % 2 + x * y % 3 === 0, (x, y) => (x * y % 2 + x * y % 3) % 2 === 0, (x, y) => ((x + y) % 2 + x * y % 3) % 2 === 0];
+  function make(text, force) {
+    const bytes = [...new TextEncoder().encode(text)]; let v = 1;
+    while (v <= 10 && 4 + (v < 10 ? 8 : 16) + bytes.length * 8 > dataCw(v) * 8) v++;
+    if (v > 10) throw Error('Texte trop long pour un code QR');
+    const bits = [], put = (x, n) => { for (let i = n - 1; i >= 0; i--) bits.push(x >>> i & 1); }, cap = dataCw(v) * 8;
+    put(4, 4); put(bytes.length, v < 10 ? 8 : 16); bytes.forEach(b => put(b, 8)); put(0, Math.min(4, cap - bits.length)); put(0, (8 - bits.length % 8) % 8);
+    for (let p = 0xEC; bits.length < cap; p ^= 0xEC ^ 0x11) put(p, 8);
+    const data = []; for (let i = 0; i < bits.length; i += 8) data.push(bits.slice(i, i + 8).reduce((a, b) => a << 1 | b, 0));
+    const nb = NB[v], be = ECC[v], rc = Math.floor(raw(v) / 8), ns = nb - rc % nb, sl = Math.floor(rc / nb), dv = div(be), blocks = [];
+    for (let i = 0, k = 0; i < nb; i++) { const d = data.slice(k, k + sl - be + (i < ns ? 0 : 1)); k += d.length; const e = rem(d, dv); if (i < ns) d.push(0); blocks.push(d.concat(e)); }
+    const cw = []; for (let i = 0; i < blocks[0].length; i++) blocks.forEach((b, j) => { if (i !== sl - be || j >= ns) cw.push(b[i]); });
+    const n = v * 4 + 17, M = [...Array(n)].map(() => Array(n).fill(false)), F = [...Array(n)].map(() => Array(n).fill(false)), set = (x, y, d) => { M[y][x] = d; F[y][x] = true; };
+    for (let i = 0; i < n; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    for (const [cx, cy] of [[3, 3], [n - 4, 3], [3, n - 4]]) for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const x = cx + dx, y = cy + dy, d = Math.max(Math.abs(dx), Math.abs(dy)); if (x >= 0 && x < n && y >= 0 && y < n) set(x, y, d !== 2 && d !== 4); }
+    if (v > 1) { const na = Math.floor(v / 7) + 2, st = Math.ceil((v * 4 + 4) / (na * 2 - 2)) * 2, al = [6]; for (let p = n - 7; al.length < na; p -= st) al.splice(1, 0, p);
+      al.forEach((x, i) => al.forEach((y, j) => { if ((i === 0 && j === 0) || (i === 0 && j === na - 1) || (i === na - 1 && j === 0)) return; for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) set(x + dx, y + dy, Math.max(Math.abs(dx), Math.abs(dy)) !== 1); })); }
+    const fmt = m => { const d = m; let r = d; for (let i = 0; i < 10; i++) r = (r << 1) ^ ((r >>> 9) * 0x537); const b = (d << 10 | r) ^ 0x5412;  // correction M = 00
+      for (let i = 0; i <= 5; i++) set(8, i, bit(b, i)); set(8, 7, bit(b, 6)); set(8, 8, bit(b, 7)); set(7, 8, bit(b, 8)); for (let i = 9; i < 15; i++) set(14 - i, 8, bit(b, i));
+      for (let i = 0; i < 8; i++) set(n - 1 - i, 8, bit(b, i)); for (let i = 8; i < 15; i++) set(8, n - 15 + i, bit(b, i)); set(8, n - 8, true); };
+    fmt(0);
+    if (v >= 7) { let r = v; for (let i = 0; i < 12; i++) r = (r << 1) ^ ((r >>> 11) * 0x1F25); const b = v << 12 | r; for (let i = 0; i < 18; i++) { const a = n - 11 + i % 3, c = Math.floor(i / 3); set(a, c, bit(b, i)); set(c, a, bit(b, i)); } }
+    let i = 0; for (let right = n - 1; right >= 1; right -= 2) { if (right === 6) right = 5; for (let vert = 0; vert < n; vert++) for (let j = 0; j < 2; j++) { const x = right - j, up = ((right + 1) & 2) === 0, y = up ? n - 1 - vert : vert; if (!F[y][x] && i < cw.length * 8) { M[y][x] = bit(cw[i >>> 3], 7 - (i & 7)); i++; } } }
+    const apply = m => { for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (!F[y][x] && MASK[m](x, y)) M[y][x] = !M[y][x]; };
+    const score = () => { let s = 0, dark = 0; const line = g => { for (let a = 0; a < n; a++) { let run = 1; const row = []; for (let b = 0; b < n; b++) row.push(g(a, b)); for (let b = 1; b <= n; b++) { if (b < n && row[b] === row[b - 1]) run++; else { if (run >= 5) s += run - 2; run = 1; } }
+        const t = row.map(Number).join(''); for (const p of ['10111010000', '00001011101']) for (let k = t.indexOf(p); k >= 0; k = t.indexOf(p, k + 1)) s += 40; } };
+      line((a, b) => M[a][b]); line((a, b) => M[b][a]);
+      for (let y = 0; y < n - 1; y++) for (let x = 0; x < n - 1; x++) { const c = M[y][x]; if (c === M[y][x + 1] && c === M[y + 1][x] && c === M[y + 1][x + 1]) s += 3; }
+      M.forEach(r => r.forEach(c => { dark += c; })); return s + Math.floor(Math.abs(dark * 20 - n * n * 10) / (n * n)) * 10; };
+    let best = force ?? 0;
+    if (force == null) { let low = Infinity; for (let m = 0; m < 8; m++) { apply(m); fmt(m); const s = score(); if (s < low) { low = s; best = m; } apply(m); } }
+    apply(best); fmt(best); return M;
+  }
+  const svg = text => { const M = make(text), n = M.length, q = 4; let d = ''; M.forEach((r, y) => r.forEach((c, x) => { if (c) d += `M${x + q} ${y + q}h1v1h-1z`; }));
+    return `<svg viewBox="0 0 ${n + q * 2} ${n + q * 2}" shape-rendering="crispEdges" role="img" aria-label="Code QR"><rect width="100%" height="100%" fill="#fff"/><path d="${d}" fill="#000"/></svg>`; };
+  return { make, svg };
+})();
+// qr:fin
+/* ---------- Codes QR : profil, canal, boutique, groupe. Ils portent un lien Break ; l'appareil photo du téléphone suffit à les lire. ---------- */
+let scanOn = null;
+function qrSheet(t, url, d) {
+  sheet(t, `<div class="qrc">${QR.svg(url)}</div><p class="s mut" style="text-align:center">${d}</p><div class="row"><button class="b grow" data-a="qrcopy" data-v="${esc(url)}">Copier le lien</button>${navigator.share ? `<button class="follow" data-a="qrshare" data-v="${esc(url)}">${I('share-2')} Partager</button>` : ''}</div>
+    ${'BarcodeDetector' in window ? `<button class="it" data-a="scan"><span class="ib">${I('scan-line')}</span><span class="grow"><b>Scanner un code</b><span class="sub">Profil, groupe, canal ou boutique</span></span></button>` : '<p class="s mut">Pour lire un code, visez-le avec l’appareil photo du téléphone.</p>'}`);
+}
+function qrOpen(raw) {
+  let u; try { u = new URL(raw); } catch { return toast('Ce code n’est pas un lien Break'); } if (u.origin !== location.origin) return toast('Ce code n’est pas un lien Break');
+  const q = u.searchParams, id = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/; $('#sheet').close();
+  if (/^[a-z0-9_]{3,24}$/.test(q.get('u') || '')) { if (q.get('u') === S.me.handle) return toast('C’est votre propre code'); sheets.new(); $('#fh').value = q.get('u'); return F.find(); }
+  if (id.test(q.get('c') || '')) return A.chan(q.get('c'));
+  if (id.test(q.get('s') || '')) return A.goshop(q.get('s'));
+  if (/^[0-9a-f]{32}$/.test(q.get('g') || '') && A.gjoin) return A.gjoin(q.get('g'));
+  toast('Ce code n’est pas un lien Break');
+}
+Object.assign(A, {
+  myqr: () => qrSheet('Mon code QR', `${location.origin}/?u=${S.me.handle}`, `Faites-le scanner pour qu’on vous écrive sur Break : @${esc(S.me.handle)}`),
+  chanqr: id => qrSheet('Code QR du canal', `${location.origin}/?c=${id}`, 'Ouvre le canal et propose de s’y abonner.'),
+  shopqr: id => qrSheet('Code QR de la boutique', `${location.origin}/?s=${id}`, 'Ouvre directement vos articles.'),
+  qrcopy: u => copy(u, 'Lien copié'),
+  qrshare: u => navigator.share({ url: u }).catch(() => {}),
+  async scan() {
+    sheet('Scanner un code', '<video id="scv" class="scv" playsinline muted></video><p class="s mut">Visez un code QR Break.</p>');
+    let st; try { st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); } catch { return sheet('Appareil photo bloqué', '<p>Autorisez l’appareil photo pour Break dans les réglages du téléphone ou du navigateur, puis réessayez.</p><button class="b" data-a="close">D’accord</button>'); }
+    const v = $('#scv'), stop = () => { clearInterval(scanOn); scanOn = null; st.getTracks().forEach(t => t.stop()); }; if (!v) return stop();
+    v.srcObject = st; await v.play().catch(() => {}); $('#sheet').addEventListener('close', stop, { once: true });
+    const bd = new BarcodeDetector({ formats: ['qr_code'] }); clearInterval(scanOn);
+    scanOn = setInterval(async () => { const [c] = await bd.detect(v).catch(() => []); if (c?.rawValue) { stop(); qrOpen(c.rawValue); } }, 350);
+  },
+});
 const busy = new WeakSet();
 async function guard(el, fn) { if (busy.has(el)) return; busy.add(el); try { await fn(); } catch (e) { toast(explain(e)); } finally { busy.delete(el); } }
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) guard(b, () => A[b.dataset.a](b.dataset.v)); else if (e.target.id === 'sheet') e.target.close(); });
@@ -1996,6 +2077,7 @@ if (/^[a-z0-9_]{3,24}$/.test(q.get('u') || '')) { store.set('invite', q.get('u')
 if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.get('c') || '')) { store.set('canal', q.get('c')); history.replaceState(null, '', '/'); }
 if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.get('m') || '')) { store.set('ouvrir', q.get('m')); if (q.get('ok') && /^[0-9a-f-]{36}$/.test(q.get('a') || '')) store.set('repondre', q.get('a')); history.replaceState(null, '', '/'); }
 if (q.get('p') === '1') { store.set('pause', '1'); history.replaceState(null, '', '/'); }
+if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.get('s') || '')) { store.set('ecran', JSON.stringify({ tab: 'shop', shop: q.get('s') })); history.replaceState(null, '', '/'); }
 if (q.get('o') === '1') { store.set('ecran', JSON.stringify({ tab: 'myshop' })); history.replaceState(null, '', '/'); }
 if (q.get('error')) { history.replaceState(null, '', '/'); setTimeout(() => toast('La connexion n’a pas abouti, réessayez'), 300); }
 auth(); LOCK.start();
