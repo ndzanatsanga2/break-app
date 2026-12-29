@@ -260,7 +260,7 @@ function rail() {
 }
 function list() {
   const h = (t, b = '') => `<div class="head"><h2>${t}</h2>${b}</div><p class="net" role="status" ${down ? '' : 'hidden'}>Hors connexion. Vos messages partiront au retour du réseau.</p>`;
-  if (S.tab === 'chats') { $('#list').innerHTML = h('Discussions', ib('plus', 'new', 'Nouvelle discussion')) + `<div class="find">${I('search')}<input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher" value="${esc(S.q)}"></div><div class="body"><div id="pz"></div><div class="chips">${[['all', 'Toutes'], ['new', 'Non lues'], ['grp', 'Groupes']].map(([k, l]) => `<button data-a="filter" data-v="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join('')}</div><div id="nudge"></div><div id="rows"></div></div>`; nudge(); pauseCard(); return rows(); }
+  if (S.tab === 'chats') { $('#list').innerHTML = h('Discussions', ib('layout-grid', 'mps', 'Mini-programmes') + ib('plus', 'new', 'Nouvelle discussion')) + `<div class="find">${I('search')}<input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher" value="${esc(S.q)}"></div><div class="body"><div id="pz"></div><div class="chips">${[['all', 'Toutes'], ['new', 'Non lues'], ['grp', 'Groupes']].map(([k, l]) => `<button data-a="filter" data-v="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join('')}</div><div id="nudge"></div><div id="rows"></div></div>`; nudge(); pauseCard(); return rows(); }
   if (S.tab === 'settings') return void ($('#list').innerHTML = h('Profil') + `<div class="body"><button class="it" data-a="edit">${av(S.me.name, S.me.avatar_url, S.me.id, 'av xl')}<span class="grow"><b class="cut" style="display:block;font-size:20px">${esc(S.me.name)}</b><span class="sub">@${esc(S.me.handle)}</span>${S.me.about ? `<span class="s" style="display:block">${esc(S.me.about)}</span>` : ''}</span>${I('chevron-right')}</button>
     ${[[['palette', 'look', 'Apparence', THEMES.find(t => t[0] === (mem.get('theme') || 'majorelle'))?.[1] || ''], [pushed() ? 'bell' : 'bell-off', 'notif', 'Notifications', pushed() ? 'Activées sur cet appareil' : 'Désactivées sur cet appareil'], ['lock', 'verrou', 'Verrouiller Break', LOCK.cfg() ? (LOCK.cfg().bio ? 'Activé, avec empreinte ou visage' : 'Activé') : 'Code, mot de passe, empreinte ou visage']],
       [['smartphone', 'devices', 'Mes appareils', 'Clés de chiffrement'], ['book-user', 'contacts', 'Mes contacts', 'Téléphone et Google'], ['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], ['ban', 'blocked', 'Personnes bloquées', S.blocks.length ? S.blocks.length + (S.blocks.length > 1 ? ' personnes' : ' personne') : 'Aucune']],
@@ -1703,6 +1703,82 @@ function chanExtra(c) {
   return (c.shop_id ? o('shopping-bag', 'shopof', 'Voir la boutique', c.shop_id) : '') + (!c.mine ? '' : o('newspaper', 'artnew', 'Écrire un article') + o('shopping-bag', 'chanshop', c.shop_id ? 'Délier ma boutique' : 'Lier ma boutique')
     + ((c.official || 'none') === 'none' ? o('badge-check', 'askofc', 'Demander le statut officiel') : `<p class="s mut" style="padding:6px 10px">${c.official === 'yes' ? 'Compte officiel vérifié. Le renommer le fait repasser en examen.' : 'Statut officiel : demande en cours d’examen par la modération.'}</p>`));
 }
+/* ---------- Mini-programmes : petites applications du dépôt (public/mp/), ouvertes dans une fenêtre isolée (sandbox sans allow-same-origin, sans réseau).
+   Elles ne parlent à Break que par un pont de messages : méthodes en liste fermée, permissions déclarées ici et accordées par la personne. ---------- */
+const MPS = [
+  { id: 'convertisseur', name: 'Convertisseur FCFA', about: 'FCFA ⇄ euro, au taux fixe', icon: 'repeat', perms: [] },
+  { id: 'courses', name: 'Liste de courses', about: 'Une liste gardée sur cet appareil, à envoyer à vos proches', icon: 'check-check', perms: ['profil', 'partager'] },
+];
+const PERMS = { profil: 'connaître votre nom et votre photo de profil', partager: 'préparer un message à envoyer dans la discussion de votre choix' };
+// pont:debut — règles du pont, sans effet de bord (testées par tools/test-pont.js)
+const MP_METHODS = { 'ui.toast': null, 'ui.close': null, 'stockage.lire': null, 'stockage.ecrire': null, 'profil.nom': 'profil', 'partager.discussion': 'partager', 'ouvrir.boutique': null, 'ouvrir.canal': null };
+function mpCheck(p, d, hits, now) {
+  if (!d || typeof d !== 'object' || d.pont !== 1 || !Number.isInteger(d.id)) return 'Message ignoré';
+  if (!Object.hasOwn(MP_METHODS, d.method)) return 'Méthode inconnue';
+  let size; try { size = JSON.stringify(d.params ?? null).length; } catch { return 'Paramètres illisibles'; }
+  if (size > 65536) return 'Demande trop volumineuse';
+  while (hits.length && now - hits[0] > 10000) hits.shift();
+  if (hits.length >= 20) return 'Trop de demandes, patientez'; hits.push(now);
+  const need = MP_METHODS[d.method]; if (need && !p.perms.includes(need)) return 'Permission non déclarée par ce programme';
+  return null;
+}
+const MP_UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, MP_KEY = /^(?!__)[\w-]{1,40}$/;
+// pont:fin
+const MP = { cur: null, hits: [] }, mpOk = id => { try { return JSON.parse(mem.get('mp-ok-' + id)) || {}; } catch { return {}; } };
+const mpData = id => { try { return JSON.parse(mem.get('mp-data-' + id)) || {}; } catch { return {}; } };
+function mpClose() { const d = $('#mp'); if (d.open) d.close(); d.innerHTML = ''; MP.cur = null; MP.hits = []; }
+$('#mp').addEventListener('close', () => { $('#mp').innerHTML = ''; MP.cur = null; });
+// Demande la permission une fois par programme ; le choix est gardé sur cet appareil.
+function mpAsk(p, k) {
+  const g = mpOk(p.id); if (k in g) return Promise.resolve(g[k]);
+  return new Promise(ok => {
+    MP.answer = v => { const x = mpOk(p.id); x[k] = v; mem.set('mp-ok-' + p.id, JSON.stringify(x)); MP.answer = null; $('#sheet').close(); ok(v); };
+    sheet('Autorisation', `<p><b>${esc(p.name)}</b> veut ${PERMS[k]}.</p><div class="row"><button class="b grow" data-a="mpyes">Autoriser</button><button class="b alt grow" data-a="mpno">Refuser</button></div><p class="s mut">Vous pourrez retirer cette autorisation dans la liste des mini-programmes.</p>`);
+    $('#sheet').addEventListener('close', () => MP.answer && MP.answer(false), { once: true });
+  });
+}
+async function mpRun(p, m, x) {
+  if (m === 'ui.toast') return void toast(String(x?.text ?? '').slice(0, 200));
+  if (m === 'ui.close') return void mpClose();
+  if (m === 'stockage.lire') { if (!MP_KEY.test(x?.key || '')) throw Error('Clé invalide'); return mpData(p.id)[x.key] ?? null; }
+  if (m === 'stockage.ecrire') {
+    if (!MP_KEY.test(x?.key || '')) throw Error('Clé invalide'); const o = mpData(p.id); if (x.value == null) delete o[x.key]; else o[x.key] = x.value;
+    const s = JSON.stringify(o); if (s.length > 102400) throw Error('Stockage plein (100 Ko)'); mem.set('mp-data-' + p.id, s); return true;
+  }
+  if (m === 'ouvrir.boutique') { if (!MP_UUID.test(x?.id || '')) throw Error('Boutique inconnue'); mpClose(); SH.only = x.id; SH.feed = null; return void A.tab('shop'); }
+  if (m === 'ouvrir.canal') { if (!MP_UUID.test(x?.id || '')) throw Error('Canal inconnu'); mpClose(); return void A.chan(x.id); }
+  const k = MP_METHODS[m]; if (!await mpAsk(p, k)) throw Error('Autorisation refusée');
+  if (m === 'profil.nom') return { nom: S.me.name, photo: S.me.avatar_url || null };
+  if (m === 'partager.discussion') {
+    const t = String(x?.text ?? '').trim().slice(0, 2000); if (!t) throw Error('Rien à partager');
+    return new Promise((ok, no) => {
+      MP.share = { t, ok }; sheet('Envoyer dans…', `<div class="q" style="margin:0;white-space:pre-wrap">${esc(t)}</div>${S.convs.slice(0, 50).map(c => `<button class="opt" data-a="mpto" data-v="${c.id}">${pic(c)}<b class="grow cut">${esc(title(c))}</b></button>`).join('') || '<p class="mut">Aucune discussion.</p>'}<p class="s mut">Le message s’affiche dans la discussion : c’est vous qui l’envoyez.</p>`);
+      $('#sheet').addEventListener('close', () => { if (MP.share) { MP.share = null; no(Error('Partage annulé')); } }, { once: true });
+    });
+  }
+}
+addEventListener('message', e => {
+  const f = $('#mp iframe'), p = MP.cur; if (!p || !f || e.source !== f.contentWindow) return;  // l'origine d'une fenêtre isolée est « null » : on vérifie la fenêtre elle-même
+  const d = e.data, no = mpCheck(p, d, MP.hits, Date.now()); if (no === 'Message ignoré') return;
+  const reply = (ok, r) => f.contentWindow?.postMessage({ pont: 1, id: d.id, ok, ...(ok ? { result: r ?? null } : { error: String(r) }) }, '*');
+  if (no) return reply(false, no);
+  mpRun(p, d.method, d.params).then(r => reply(true, r), err => reply(false, err?.message || 'Refusé'));
+});
+Object.assign(A, {
+  mps() {
+    sheet('Mini-programmes', MPS.map(p => { const g = Object.entries(mpOk(p.id)).filter(([, v]) => v); return `<div class="it"><button class="row grow" data-a="mpopen" data-v="${p.id}"><span class="ib">${I(p.icon)}</span><span class="grow"><b class="cut" style="display:block">${esc(p.name)}</b><span class="s mut">${esc(p.about)}</span></span></button>${g.length ? `<button class="lnk" data-a="mpforget" data-v="${p.id}">Retirer ses autorisations</button>` : ''}</div>`; }).join('')
+      + '<p class="s mut">Ils s’ouvrent dans une fenêtre isolée : ils ne voient ni vos messages ni vos contacts, et ne peuvent rien envoyer sur Internet. Ils ne demandent votre nom ou un partage qu’avec votre accord.</p>');
+  },
+  mpopen(id) {
+    const p = MPS.find(x => x.id === id); if (!p) return; $('#sheet').close(); MP.cur = p; MP.hits = [];
+    $('#mp').innerHTML = `<header class="bar">${ib('x', 'mpclose', 'Fermer')}<b class="grow cut">${esc(p.name)}</b></header><iframe src="/mp/${p.id}/" sandbox="allow-scripts" referrerpolicy="no-referrer" allow="" title="${esc(p.name)}"></iframe>`;
+    $('#mp').showModal();
+  },
+  mpclose: mpClose,
+  mpforget(id) { mem.set('mp-ok-' + id, null); toast('Autorisations retirées'); A.mps(); },
+  mpyes() { MP.answer?.(true); }, mpno() { MP.answer?.(false); },
+  mpto(id) { const s = MP.share; if (!s) return; MP.share = null; $('#sheet').close(); mpClose(); openChat(id); setTimeout(() => { const t = $('#txt'); if (t) { t.value = s.t; grow(); t.focus(); } }, 50); s.ok(true); },
+});
 const busy = new WeakSet();
 async function guard(el, fn) { if (busy.has(el)) return; busy.add(el); try { await fn(); } catch (e) { toast(explain(e)); } finally { busy.delete(el); } }
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) guard(b, () => A[b.dataset.a](b.dataset.v)); else if (e.target.id === 'sheet') e.target.close(); });
@@ -1711,7 +1787,7 @@ document.addEventListener('submit', e => { e.preventDefault(); const f = e.targe
 const noEmos = () => { const o = $('#emos'); return !!o?.innerHTML && !(o.innerHTML = ''); };
 const TRAIL = {
   n: history.state?.n || 0, busy: 0,
-  layers: () => [$('#app').classList.contains('open') && !$('#app').hidden && 'pane', ...['story', 'view', 'sheet', 'call'].map(k => $('#' + k).open && k)].filter(Boolean),
+  layers: () => [$('#app').classList.contains('open') && !$('#app').hidden && 'pane', ...['story', 'view', 'mp', 'sheet', 'call'].map(k => $('#' + k).open && k)].filter(Boolean),
   sync() {
     if (this.busy) return; const want = this.layers().length;
     while (this.n < want) history.pushState({ n: ++this.n }, '');
@@ -1724,7 +1800,7 @@ const TRAIL = {
   },
 };
 addEventListener('popstate', e => TRAIL.pop(e));
-{ const o = new MutationObserver(() => TRAIL.sync()); o.observe($('#app'), { attributes: true, attributeFilter: ['class', 'hidden'] }); ['story', 'view', 'sheet', 'call'].forEach(k => o.observe($('#' + k), { attributes: true, attributeFilter: ['open'] })); }
+{ const o = new MutationObserver(() => TRAIL.sync()); o.observe($('#app'), { attributes: true, attributeFilter: ['class', 'hidden'] }); ['story', 'view', 'mp', 'sheet', 'call'].forEach(k => o.observe($('#' + k), { attributes: true, attributeFilter: ['open'] })); }
 // Ordinateur : Échap referme la discussion.
 document.addEventListener('keydown', e => { if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || rec || document.querySelector('dialog[open]') || !$('#app').classList.contains('open')) return; noEmos() || (S.reply ? A.unreply() : A.back()); });
 document.addEventListener('keydown', e => { if (story && e.target.id !== 'sr' && !$('#sheet').open && /^Arrow(Left|Right)$/.test(e.key)) return stepStory(e.key === 'ArrowRight' ? 1 : -1); if (e.target.id === 'txt' && e.key === 'Enter' && !e.shiftKey && !e.isComposing && matchMedia('(hover:hover)').matches) { e.preventDefault(); e.target.form.requestSubmit(); } });
