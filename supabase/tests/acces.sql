@@ -627,3 +627,28 @@ update public.scheduled_messages set send_at = now() - interval '1 second'; upda
 select private.tick_messages();
 select pg_temp.ok(exists (select 1 from public.messages where id = '96000000-0000-4000-8000-000000000001' and sender_id = :A) and not exists (select 1 from public.scheduled_messages), 'le message programmé part à l’heure');
 select pg_temp.ok(not exists (select 1 from public.messages where id = :'eph'), 'le message éphémère disparaît');
+-- Boutique : catégories, suivi, avis
+set role authenticated; select set_config('test.uid', :F, false);
+insert into public.products (id, shop_id, title, price, photos, category) values ('91000000-0000-4000-8000-000000000002', :'fshop', 'Attiéké maison', 1500, array[:P || :'fshop' || '/91000000-0000-4000-8000-0000000000bb.jpg'], 'alimentation');
+select pg_temp.refuse(format('update public.products set category = ''armes'' where shop_id = %L', :'fshop'), 'catégorie inconnue');
+select set_config('test.uid', :C, false);
+select public.place_order('91000000-0000-4000-8000-000000000002', 2, '+22501020304', 'Cocody') as ord4 \gset
+select pg_temp.refuse(format('select public.review_order(%L, 5)', :'ord4'), 'noter une commande pas encore livrée');
+select pg_temp.refuse(format('select public.ship_order(%L)', :'ord4'), 'le client marque sa commande en route');
+select set_config('test.uid', :F, false);
+select pg_temp.refuse(format('select public.ship_order(%L)', :'ord4'), 'en route avant d’accepter');
+select public.set_order_status(:'ord4', 'accepted'); select public.ship_order(:'ord4', 'Le livreur part à 15 h');
+select pg_temp.ok((select accepted_at is not null and shipped_at is not null and seller_note = 'Le livreur part à 15 h' from public.orders where id = :'ord4'), 'commande acceptée puis en route');
+select public.set_order_status(:'ord4', 'delivered');
+select set_config('test.uid', :C, false);
+select pg_temp.ok((select done_at is not null from public.orders where id = :'ord4'), 'le client voit la livraison');
+select pg_temp.refuse(format('select public.review_order(%L, 6)', :'ord4'), 'note hors de 1 à 5');
+select public.review_order(:'ord4', 4, 'Très bon, livré chaud'); select public.review_order(:'ord4', 5, 'Très bon, livré chaud');
+select pg_temp.ok((select count(*) = 1 and min(stars) = 5 and min(shop_id::text) = :'fshop' from public.reviews), 'un seul avis par commande, modifiable');
+select pg_temp.refuse('insert into public.reviews (order_id, shop_id, buyer_id, stars) values (gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 5)', 'écrire un avis sans commande');
+select set_config('test.uid', :A, false);
+select pg_temp.ok((select stars = 5 and reviews = 1 from public.shop_ratings(array[:'fshop']::uuid[])) and (select count(*) = 1 from public.reviews), 'un autre membre voit la note et l’avis');
+select pg_temp.refuse(format('select public.review_order(%L, 1)', :'ord4'), 'noter la commande d’un autre');
+select set_config('test.uid', :C, false); delete from public.reviews where order_id = :'ord4';
+select pg_temp.ok((select count(*) = 0 from public.reviews), 'le client retire son avis');
+reset role;

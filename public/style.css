@@ -227,3 +227,8 @@ input[type=checkbox]{width:24px;height:24px;accent-color:var(--acc);flex:none;pa
 .mn{color:var(--acc);font-weight:600}.mn.me{background:var(--acc);color:#fff;border-radius:4px;padding:0 3px}
 .mnt{display:flex;gap:6px;overflow-x:auto;padding:6px 10px;border-top:1px solid var(--line);background:var(--bg)}.mnt button{display:flex;gap:6px;align-items:center;flex:none;padding:5px 10px;border-radius:99px;background:var(--soft);color:inherit;max-width:220px}
 .pol{display:grid;gap:6px}
+/* Boutique : suivi, avis */
+.osteps{display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0;padding:0;list-style:none;font-size:12.5px}.osteps li::before{content:'●';color:var(--acc);margin-right:5px}
+.rstars{display:flex;gap:6px;font-size:32px}.rstars input{position:absolute;opacity:0;pointer-events:none}.rstars label{display:block;cursor:pointer;color:var(--line)}.rstars label:has(~ label input:checked),.rstars label:has(input:checked){color:#F5A623}.rstars input:focus-visible+span{outline:2px solid var(--acc);border-radius:4px}
+.rst{color:#F5A623;letter-spacing:1px}.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+#shw>.find{margin:8px 12px 0}

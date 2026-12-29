@@ -272,7 +272,7 @@ function list() {
   if (S.tab === 'moments') return void ($('#list').innerHTML = h('Actus', ib('plus', 'mnew', 'Publier un moment')) + seg + `<div class="chips">${[['all', 'Pour vous'], ['subs', 'Abonnements']].map(([k, l]) => `<button data-a="mscope" data-v="${k}" aria-pressed="${MO.scope === k}">${l}</button>`).join('')}</div>` + momHTML(), momWatch());
   if (S.tab === 'channels') { $('#list').innerHTML = h('Actus', ib('plus', 'newchan', 'Créer un canal')) + seg + `<div class="find">${I('search')}<input id="cq" type="search" placeholder="Chercher un canal" aria-label="Chercher un canal" value="${esc(S.cq)}"></div><div class="body" id="crows"></div>`; return crows(); }
   if (S.tab === 'around') { $('#list').innerHTML = h('Autour', ib('map', 'armap', 'Voir la carte').replace('"ib"', '"ib only-m"') + ib('calendar-plus', 'evnew', 'Proposer un événement')) + '<div class="body" id="arw"></div>'; return aroundList(); }
-  if (SHOP_TABS.includes(S.tab)) return void ($('#list').innerHTML = h('Boutique', S.tab === 'myshop' && SH.mine ? ib('plus', 'pnew', 'Nouvel article') : '') + `<div class="seg act2" role="group" aria-label="Boutique">${[['shop', 'Fil'], ['orders', 'Mes commandes'], ['myshop', 'Ma boutique']].map(([k, n]) => `<button data-a="tab" data-v="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('')}</div><div class="body" id="shw">${S.tab === 'shop' && SH.only ? '<div class="ord"><div class="row"><span class="grow s">Articles d’une seule boutique</span><button class="b sm alt" data-a="shopall">Tout le fil</button></div></div>' : ''}${shopHTML()}</div>`);
+  if (SHOP_TABS.includes(S.tab)) return void ($('#list').innerHTML = h('Boutique', S.tab === 'myshop' && SH.mine ? ib('plus', 'pnew', 'Nouvel article') : '') + `<div class="seg act2" role="group" aria-label="Boutique">${[['shop', 'Fil'], ['orders', 'Mes commandes'], ['myshop', 'Ma boutique']].map(([k, n]) => `<button data-a="tab" data-v="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('')}</div><div class="body" id="shw">${S.tab === 'shop' ? shopTools() : ''}${S.tab === 'shop' && SH.only ? '<div class="ord"><div class="row"><span class="grow s">Articles d’une seule boutique</span><button class="b sm alt" data-a="shopall">Tout le fil</button></div></div>' : ''}${shopHTML()}</div>`);
   $('#list').innerHTML = h('Appels', ib('trash-2', 'callsclear', 'Effacer l’historique') + ib('plus', 'newcall', 'Nouvel appel')) + '<div class="body" id="clog"></div>'; callRows();
 }
 const deleted = 'Message supprimé';
@@ -1471,15 +1471,15 @@ const F = {
     $('#txt').value = ''; grow(); S.reply = null; replyBar(); lastTyped = 0; if (!S.msgs.has(S.chat)) S.msgs.set(S.chat, []); merge(S.chat, [m]); deliver(m); $('#txt').focus(); },
 };
 /* ---------- Boutique : fil d'articles, Mes commandes, Ma boutique. Pas de paiement en ligne ; le prix vient toujours de la base. ---------- */
-const SH = { feed: null, more: false, orders: null, mine: undefined, prods: null, inbox: null, fail: false, pics: [], gone: [], edit: null }, SHOP_TABS = ['shop', 'orders', 'myshop'];
+const SH = { cat: null, q: null, rate: new Map(), myrev: new Map(), feed: null, more: false, orders: null, mine: undefined, prods: null, inbox: null, fail: false, pics: [], gone: [], edit: null }, SHOP_TABS = ['shop', 'orders', 'myshop'];
 const fcfa = n => Number(n).toLocaleString('fr-FR') + ' FCFA', OST = { pending: 'En attente', accepted: 'Acceptée', refused: 'Refusée', delivered: 'Livrée', cancelled: 'Annulée' };
-const FEED = 'id, title, details, price, photos, created_at, shop_id, shops(name, owner_id)', PAGE = 40;
+const FEED = 'id, title, details, price, photos, category, created_at, shop_id, shops(name, owner_id)', PAGE = 40;
 const picIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', multiple: true, hidden: true }); document.body.append(picIn);
 async function loadShop() {
   const t = S.tab; SH.fail = false;
   try {
-    if (t === 'shop') { SH.feed = await run(sb.from('products').select(FEED).eq('active', true).match(SH.only ? { shop_id: SH.only } : {}).order('created_at', { ascending: false }).limit(PAGE)); SH.more = SH.feed.length === PAGE; }
-    if (t === 'orders') SH.orders = await run(sb.from('orders').select('*, shops(name, owner_id)').eq('buyer_id', S.me.id).order('created_at', { ascending: false }).limit(100));
+    if (t === 'shop') { SH.feed = await run(feedQ()); SH.more = SH.feed.length === PAGE; await shopRates(SH.feed); }
+    if (t === 'orders') { const [o, r] = await Promise.all([run(sb.from('orders').select('*, shops(name, owner_id)').eq('buyer_id', S.me.id).order('created_at', { ascending: false }).limit(100)), run(sb.from('reviews').select('order_id, stars, body').eq('buyer_id', S.me.id))]); SH.orders = o; SH.myrev = new Map(r.map(x => [x.order_id, x])); }
     if (t === 'myshop') {
       SH.mine = (await run(sb.from('shops').select('*').eq('owner_id', S.me.id).limit(1)))[0] || null;
       if (SH.mine) [SH.prods, SH.inbox] = await Promise.all([run(sb.from('products').select('*').eq('shop_id', SH.mine.id).order('created_at', { ascending: false })), run(sb.from('orders').select('*').eq('shop_id', SH.mine.id).order('created_at', { ascending: false }).limit(100))]);
@@ -1490,9 +1490,9 @@ async function loadShop() {
 const pcard = p => `<button class="pc" data-a="prod" data-v="${p.id}"><img src="${esc(p.photos[0])}" alt="" loading="lazy"><b class="cut">${esc(p.title)}</b><span>${fcfa(p.price)}</span></button>`;
 function orow(x, seller) {
   const go = (st, l, alt = ' alt') => `<button class="b sm${alt}" data-a="ost" data-v="${x.id}|${st}">${l}</button>`, who = seller ? x.buyer_id : x.shops?.owner_id;
-  const done = ['delivered', 'refused', 'cancelled'].includes(x.status), btn = (done ? `<button class="b sm alt" data-a="ohide" data-v="${x.id}">Retirer de ma liste</button>` : '') + (seller ? (x.status === 'pending' ? go('accepted', 'Accepter', '') + go('refused', 'Refuser') : x.status === 'accepted' ? go('delivered', 'Marquer livrée', '') + go('refused', 'Refuser') : '') : x.status === 'pending' ? go('cancelled', 'Annuler') : '');
-  return `<div class="ord"><div class="row"><b class="grow cut">${x.qty} × ${esc(x.title)}</b><span class="st ${x.status}">${OST[x.status]}</span></div>
-    <p class="s mut">${fcfa(x.total)} · ${dayName(x.created_at)}${seller ? '' : ' · ' + esc(x.shops?.name || 'Boutique')}</p>${seller ? `<p class="s">${esc(x.place)} · <a href="tel:${esc(x.phone)}">${esc(x.phone)}</a></p>${x.note ? `<p class="s mut">${esc(x.note)}</p>` : ''}` : ''}
+  const done = ['delivered', 'refused', 'cancelled'].includes(x.status), btn = (done ? `<button class="b sm alt" data-a="ohide" data-v="${x.id}">Retirer de ma liste</button>` : '') + (seller ? (x.status === 'pending' ? go('accepted', 'Accepter', '') + go('refused', 'Refuser') : x.status === 'accepted' ? (x.shipped_at ? '' : `<button class="b sm alt" data-a="oship" data-v="${x.id}">En route</button>`) + go('delivered', 'Marquer livrée', '') + go('refused', 'Refuser') : '') : x.status === 'pending' ? go('cancelled', 'Annuler') : x.status === 'delivered' ? `<button class="b sm${SH.myrev.has(x.id) ? ' alt' : ''}" data-a="orev" data-v="${x.id}">${SH.myrev.has(x.id) ? 'Votre avis : ' + stars(SH.myrev.get(x.id).stars) : 'Donner un avis'}</button>` : '');
+  return `<div class="ord"><div class="row"><b class="grow cut">${x.qty} × ${esc(x.title)}</b><span class="st ${x.status}">${x.status === 'accepted' && x.shipped_at ? 'En route' : OST[x.status]}</span></div>
+    <p class="s mut">${fcfa(x.total)} · ${dayName(x.created_at)}${seller ? '' : ' · ' + esc(x.shops?.name || 'Boutique')}</p>${seller ? `<p class="s">${esc(x.place)} · <a href="tel:${esc(x.phone)}">${esc(x.phone)}</a></p>${x.note ? `<p class="s mut">${esc(x.note)}</p>` : ''}` : ''}${oSteps(x)}
     <div class="row">${btn}${who ? `<button class="b sm alt" data-a="direct" data-v="${who}">${seller ? 'Écrire au client' : 'Écrire au vendeur'}</button>` : ''}</div></div>`;
 }
 function shopHTML() {
@@ -1512,6 +1512,7 @@ function shopHTML() {
 function prodForm(p) {
   sheet(p ? 'Modifier l’article' : 'Nouvel article', `<form data-f="product"><div class="pth" id="pth"></div><label>Nom<input id="pti" maxlength="80" value="${esc(p?.title || '')}" placeholder="Pagne wax 6 yards"></label>
     <label>Prix en FCFA<input id="ppr" type="number" inputmode="numeric" min="1" max="100000000" step="1" value="${p?.price || ''}" placeholder="7500"></label>
+    <label>Catégorie<select id="pca">${CATS.map(([k, n]) => `<option value="${k}" ${(p?.category || 'autre') === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
     <label>Description<textarea id="pde" rows="3" maxlength="2000" placeholder="Facultatif">${esc(p?.details || '')}</textarea></label>
     ${p ? `<label class="row"><input id="pac" type="checkbox" ${p.active ? 'checked' : ''}><span class="grow">En vente</span></label>` : ''}<button class="b">${p ? 'Enregistrer' : 'Publier'}</button>
     ${p ? `<button type="button" class="opt miss" data-a="pdel" data-v="${p.id}">${I('delete')}<b>Supprimer l’article</b></button>` : ''}</form>`); pthumbs();
@@ -1529,10 +1530,10 @@ picIn.onchange = () => guard(picIn, async () => {
 const photoPath = u => u.split('/avatars/')[1];
 Object.assign(A, {
   shload: loadShop,
-  async shmore() { const l = SH.feed.at(-1); const m = await run(sb.from('products').select(FEED).eq('active', true).match(SH.only ? { shop_id: SH.only } : {}).lt('created_at', l.created_at).order('created_at', { ascending: false }).limit(PAGE)); SH.feed.push(...m); SH.more = m.length === PAGE; list(); },
+  async shmore() { const l = SH.feed.at(-1); const m = await run(feedQ().lt('created_at', l.created_at)); await shopRates(m); SH.feed.push(...m); SH.more = m.length === PAGE; list(); },
   prod(id) {
     const p = SH.feed?.find(x => x.id === id); if (!p) return; const mine = p.shops?.owner_id === S.me.id;
-    sheet(esc(p.title), `<div class="pph">${p.photos.map(u => `<img src="${esc(u)}" alt="">`).join('')}</div><p class="price">${fcfa(p.price)}</p><p class="s mut">${esc(p.shops?.name || '')}</p>${p.details ? `<p class="pde">${esc(p.details)}</p>` : ''}
+    sheet(esc(p.title), `<div class="pph">${p.photos.map(u => `<img src="${esc(u)}" alt="">`).join('')}</div><p class="price">${fcfa(p.price)}</p><p class="s mut">${esc(p.shops?.name || '')}</p><button class="lnk" data-a="revs" data-v="${p.shop_id}">${SH.rate.get(p.shop_id) ? rateTxt(SH.rate.get(p.shop_id)) : 'Aucun avis pour l’instant'}</button>${p.details ? `<p class="pde">${esc(p.details)}</p>` : ''}
       ${mine ? '<p class="s mut">C’est votre article.</p>' : `<form data-f="order"><input type="hidden" id="opid" value="${p.id}"><div class="two-f"><label>Téléphone<input id="otel" type="tel" autocomplete="tel" placeholder="+225 01 02 03 04"></label><label>Quantité<input id="oq" type="number" inputmode="numeric" min="1" max="99" value="1"></label></div>
       <label>Lieu de livraison<input id="opl" maxlength="200" placeholder="Quartier, rue, point de repère"></label><label>Message au vendeur<textarea id="ono" rows="2" maxlength="500" placeholder="Facultatif"></textarea></label>
       <button class="b">Commander</button><p class="s mut">Le paiement se règle directement avec le vendeur : Break ne prend aucun paiement.</p></form><button class="opt" data-a="direct" data-v="${p.shops.owner_id}">${I('message-circle')}<b>Écrire au vendeur</b></button>`}`);
@@ -1556,7 +1557,7 @@ Object.assign(F, {
     const title = $('#pti').value.trim(), price = +$('#ppr').value, details = $('#pde').value.trim() || null, p = SH.edit;
     if (!SH.pics.length) return toast('Ajoutez au moins une photo'); if (title.length < 2) { toast('Donnez un nom à l’article'); return $('#pti').focus(); }
     if (!Number.isInteger(price) || price < 1 || price > 1e8) { toast('Indiquez un prix en FCFA, sans virgule'); return $('#ppr').focus(); }
-    const row = { title, price, details, photos: SH.pics, ...(p ? { active: $('#pac').checked } : {}) };
+    const row = { title, price, details, category: $('#pca').value, photos: SH.pics, ...(p ? { active: $('#pac').checked } : {}) };
     await run(p ? sb.from('products').update(row).eq('id', p.id) : sb.from('products').insert({ ...row, shop_id: SH.mine.id }));
     if (SH.gone.length) sb.storage.from('avatars').remove(SH.gone.filter(u => !SH.pics.includes(u)).map(photoPath)).then(() => {});
     $('#sheet').close(); toast(p ? 'Article enregistré' : 'Article publié'); loadShop();
@@ -2117,6 +2118,34 @@ Object.assign(F, {
     toast('Message programmé pour le ' + at.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })); A.prog();
   },
 });
+/* ---------- Boutique : catégories, recherche, notes, suivi de livraison, avis ---------- */
+const CATS = [['mode', 'Mode'], ['beaute', 'Beauté'], ['alimentation', 'Alimentation'], ['maison', 'Maison'], ['electronique', 'Électronique'], ['services', 'Services'], ['autre', 'Autre']];
+const feedQ = () => { let q = sb.from('products').select(FEED).eq('active', true); if (SH.only) q = q.eq('shop_id', SH.only); if (SH.cat) q = q.eq('category', SH.cat); if (SH.q) q = q.ilike('title', likeOf(SH.q)); return q.order('created_at', { ascending: false }).limit(PAGE); };
+async function shopRates(l) { const ids = [...new Set(l.map(p => p.shop_id))].filter(i => !SH.rate.has(i)); if (!ids.length) return; (await run(sb.rpc('shop_ratings', { p_shops: ids })).catch(() => [])).forEach(r => SH.rate.set(r.shop_id, r)); ids.forEach(i => SH.rate.has(i) || SH.rate.set(i, null)); }
+const stars = n => '★'.repeat(Math.round(n)) + '☆'.repeat(5 - Math.round(n)), rateTxt = r => r ? `${stars(r.stars)} ${String(r.stars).replace('.', ',')} · ${r.reviews} avis` : '';
+const shopTools = () => `<form class="find" data-f="shfind">${I('search')}<input id="shq" type="search" placeholder="Chercher un article" aria-label="Chercher un article" value="${esc(SH.q || '')}"></form><div class="chips">${[['', 'Tout'], ...CATS].map(([k, n]) => `<button data-a="shcat" data-v="${k}" aria-pressed="${(SH.cat || '') === k}">${n}</button>`).join('')}</div>`;
+function oSteps(x) {
+  const t = d => d ? new Date(d).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '', l = [['Commandée', x.created_at], ['Acceptée', x.accepted_at], ['En route', x.shipped_at], [x.status === 'delivered' ? 'Livrée' : x.status === 'refused' ? 'Refusée' : x.status === 'cancelled' ? 'Annulée' : '', x.done_at]].filter(([n, d]) => n && d);
+  return `<ol class="osteps">${l.map(([n, d]) => `<li><b>${n}</b> <span class="mut">${t(d)}</span></li>`).join('')}</ol>${x.seller_note ? `<p class="s">« ${esc(x.seller_note)} »</p>` : ''}`;
+}
+Object.assign(A, {
+  shcat(k) { SH.cat = k || null; SH.feed = null; list(); loadShop(); },
+  oship(id) { sheet('Commande en route', `<form data-f="oship"><input type="hidden" id="osi" value="${esc(id)}"><label>Un mot pour le client<input id="osn" maxlength="200" placeholder="Le livreur arrive vers 15 h"></label><button class="b">Prévenir le client</button><p class="s mut">Le client reçoit une notification. Vous pourrez ensuite marquer la commande livrée.</p></form>`); },
+  orev(id) { const r = SH.myrev.get(id);
+    sheet('Votre avis', `<form data-f="orev"><input type="hidden" id="ori" value="${esc(id)}"><div class="rstars" role="radiogroup" aria-label="Note">${[1, 2, 3, 4, 5].map(n => `<label><input type="radio" name="rs" value="${n}" ${r?.stars === n ? 'checked' : ''}><span aria-hidden="true">★</span><span class="vh">${n} sur 5</span></label>`).join('')}</div><label>Votre avis<textarea id="orb" rows="3" maxlength="500" placeholder="Facultatif">${esc(r?.body || '')}</textarea></label><button class="b">Publier l’avis</button><p class="s mut">Visible des autres membres, avec votre nom.</p>${r ? `<button type="button" class="opt miss" data-a="orevdel" data-v="${esc(id)}">${I('trash-2')}<b>Retirer mon avis</b></button>` : ''}</form>`); },
+  async orevdel(id) { await run(sb.from('reviews').delete().eq('order_id', id)); SH.myrev.delete(id); $('#sheet').close(); toast('Avis retiré'); list(); },
+  async revs(id) {
+    const l = await run(sb.from('reviews').select('stars, body, created_at, buyer_id').eq('shop_id', id).order('created_at', { ascending: false }).limit(50));
+    const who = l.length ? new Map((await run(sb.rpc('public_names', { p_ids: [...new Set(l.map(r => r.buyer_id))] }))).map(p => [p.id, p])) : new Map();
+    sheet('Avis des clients', l.map(r => `<div class="ord"><div class="row"><b class="grow cut">${esc(who.get(r.buyer_id)?.name || (r.buyer_id === S.me.id ? S.me.name : 'Membre de Break'))}</b><span class="rst">${stars(r.stars)}</span></div>${r.body ? `<p class="s">${esc(r.body)}</p>` : ''}<p class="s mut">${dayName(r.created_at)}</p></div>`).join('') || '<p class="mut">Aucun avis pour l’instant.</p>');
+  },
+});
+Object.assign(F, {
+  shfind() { SH.q = $('#shq').value.trim() || null; SH.feed = null; list(); loadShop(); },
+  async oship() { await run(sb.rpc('ship_order', { p_order: $('#osi').value, p_note: $('#osn').value.trim() || null })); $('#sheet').close(); toast('Client prévenu'); loadShop(); },
+  async orev() { const s = +(document.querySelector('[name=rs]:checked')?.value || 0); if (!s) return toast('Choisissez une note de 1 à 5');
+    const id = $('#ori').value, body = $('#orb').value.trim() || null; await run(sb.rpc('review_order', { p_order: id, p_stars: s, p_body: body })); SH.myrev.set(id, { stars: s, body }); $('#sheet').close(); toast('Merci pour votre avis'); list(); },
+});
 const busy = new WeakSet();
 async function guard(el, fn) { if (busy.has(el)) return; busy.add(el); try { await fn(); } catch (e) { toast(explain(e)); } finally { busy.delete(el); } }
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) guard(b, () => A[b.dataset.a](b.dataset.v)); else if (e.target.id === 'sheet') e.target.close(); });
@@ -2166,6 +2195,7 @@ if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.get('m') || '')) { stor
 if (q.get('p') === '1') { store.set('pause', '1'); history.replaceState(null, '', '/'); }
 if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(q.get('s') || '')) { store.set('ecran', JSON.stringify({ tab: 'shop', shop: q.get('s') })); history.replaceState(null, '', '/'); }
 if (/^[0-9a-f]{32}$/.test(q.get('g') || '')) { store.set('groupe', q.get('g')); history.replaceState(null, '', '/'); }
+if (q.get('o') === '2') { store.set('ecran', JSON.stringify({ tab: 'orders' })); history.replaceState(null, '', '/'); }
 if (q.get('o') === '1') { store.set('ecran', JSON.stringify({ tab: 'myshop' })); history.replaceState(null, '', '/'); }
 if (q.get('error')) { history.replaceState(null, '', '/'); setTimeout(() => toast('La connexion n’a pas abouti, réessayez'), 300); }
 auth(); LOCK.start();
