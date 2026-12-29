@@ -158,7 +158,7 @@ navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.boite &&
 // Une session expirée ne peut pas être renouvelée sans réseau : on ouvre quand même la copie de l'appareil.
 setTimeout(() => { if (S.me) return; let uid; try { uid = JSON.parse(localStorage.getItem('sb-' + new URL(CONFIG.url).hostname.split('.')[0] + '-auth-token')).user.id; } catch {} if (uid) fromCache(uid); }, navigator.onLine ? 5000 : 0);
 
-function signedOut() { opening = null; AR.pos = AR.evs = AR.friends = null; Object.assign(SH, { feed: null, orders: null, mine: undefined, prods: null, inbox: null }); Object.assign(MO, { list: null, at: 0 }); Object.assign(OF, { feed: null, list: null }); SH.only = null; MO.who.clear(); MO.urls.clear(); ['partage', 'position'].forEach(k => mem.set(k, null)); E2E.reset(); mem.set('appareils', null); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('ck-', 'ck.'))).catch(() => {}); down = false; clearTimeout(dt); clearTimeout(kt); ['cache', 'msg-', 'clair-'].forEach(k => DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound(k, k + '\uffff'))).catch(() => {})); mem.set('contacts', null); mem.set('fonds', null); fondUrls.clear(); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('fond-', 'fond.'))).catch(() => {}); found = null; if (rec) stopRec(false); stopVoice(); ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); if (call) endCall(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
+function signedOut() { opening = null; AR.pos = AR.evs = AR.friends = null; Object.assign(SH, { feed: null, orders: null, mine: undefined, prods: null, inbox: null }); Object.assign(MO, { list: null, at: 0, scope: 'all', one: null }); FOL.ids = null; Object.assign(OF, { feed: null, list: null }); SH.only = null; MO.who.clear(); MO.urls.clear(); ['partage', 'position'].forEach(k => mem.set(k, null)); E2E.reset(); mem.set('appareils', null); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('ck-', 'ck.'))).catch(() => {}); down = false; clearTimeout(dt); clearTimeout(kt); ['cache', 'msg-', 'clair-'].forEach(k => DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound(k, k + '\uffff'))).catch(() => {})); mem.set('contacts', null); mem.set('fonds', null); fondUrls.clear(); DB.do('files', 'readwrite', o => o.delete(IDBKeyRange.bound('fond-', 'fond.'))).catch(() => {}); found = null; if (rec) stopRec(false); stopVoice(); ups.forEach(m => m.job.stop()); ups.clear(); wait.clear(); if (call) endCall(); urls.clear(); $('#view').close(); $('#story').close(); stopRoom(); if (live) sb.removeChannel(live); live = null; S = fresh(); step = 'hello'; $('#sheet').close(); auth(); if (!providers) loadProviders(); }
 // Lien d'invitation : https://…/?u=identifiant, gardé pendant la connexion.
 const store = { get: k => { try { return sessionStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch {} } };
 function invite() { const e = store.get('ecran'); if (e) { store.set('ecran', null); try { const x = JSON.parse(e); if (x.chat && conv(x.chat)) openChat(x.chat); else if (x.chan) A.chan(x.chan); else if (x.tab !== 'chats') A.tab(x.tab); } catch {} } if (store.get('pause')) { store.set('pause', null); loadPause().then(() => S.pause && sheets.pz()); } const m = store.get('ouvrir'); if (m) { store.set('ouvrir', null); if (store.get('repondre')) loadCalls(); if (conv(m)) return openChat(m); } const c = store.get('canal'); if (c) { store.set('canal', null); return A.chan(c); } const h = store.get('invite'); if (!h) return; store.set('invite', null); if (h !== S.me.handle) { sheets.new(); $('#fh').value = h; F.find(); } }
@@ -263,13 +263,13 @@ function list() {
   if (S.tab === 'chats') { $('#list').innerHTML = h('Discussions', ib('search', 'gfind', 'Rechercher dans Break') + ib('layout-grid', 'mps', 'Mini-programmes') + ib('plus', 'new', 'Nouvelle discussion')) + `<div class="find">${I('search')}<input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher" value="${esc(S.q)}"></div><div class="body"><div id="pz"></div><div class="chips">${[['all', 'Toutes'], ['new', 'Non lues'], ['grp', 'Groupes']].map(([k, l]) => `<button data-a="filter" data-v="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join('')}</div><div id="nudge"></div><div id="rows"></div></div>`; nudge(); pauseCard(); return rows(); }
   if (S.tab === 'settings') return void ($('#list').innerHTML = h('Profil') + `<div class="body"><button class="it" data-a="edit">${av(S.me.name, S.me.avatar_url, S.me.id, 'av xl')}<span class="grow"><b class="cut" style="display:block;font-size:20px">${esc(S.me.name)}</b><span class="sub">@${esc(S.me.handle)}</span>${S.me.about ? `<span class="s" style="display:block">${esc(S.me.about)}</span>` : ''}</span>${I('chevron-right')}</button>
     ${[[['palette', 'look', 'Apparence', THEMES.find(t => t[0] === (mem.get('theme') || 'majorelle'))?.[1] || ''], [pushed() ? 'bell' : 'bell-off', 'notif', 'Notifications', pushed() ? 'Activées sur cet appareil' : 'Désactivées sur cet appareil'], ['lock', 'verrou', 'Verrouiller Break', LOCK.cfg() ? (LOCK.cfg().bio ? 'Activé, avec empreinte ou visage' : 'Activé') : 'Code, mot de passe, empreinte ou visage'], ['gauge', 'eco', 'Économie de données', ECO[ecoMode()] + (eco() ? ' · active' : '')]],
-      [['smartphone', 'devices', 'Mes appareils', 'Clés de chiffrement'], ['book-user', 'contacts', 'Mes contacts', 'Téléphone et Google'], ['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], ['ban', 'blocked', 'Personnes bloquées', S.blocks.length ? S.blocks.length + (S.blocks.length > 1 ? ' personnes' : ' personne') : 'Aucune']],
+      [['users', 'myprof', 'Mon profil public', 'Abonnés, abonnements et moments'], ['smartphone', 'devices', 'Mes appareils', 'Clés de chiffrement'], ['book-user', 'contacts', 'Mes contacts', 'Téléphone et Google'], ['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], ['ban', 'blocked', 'Personnes bloquées', S.blocks.length ? S.blocks.length + (S.blocks.length > 1 ? ' personnes' : ' personne') : 'Aucune']],
       [...(S.set.moderator ? [['shield', 'moderation', 'Modération', S.set.open_reports > 0 ? S.set.open_reports + ' à examiner' : 'Rien à examiner']] : []), ['smartphone', 'install', 'Installer Break', 'Sur téléphone, tablette et ordinateur'], ['info', 'about', 'À propos', 'Confidentialité et crédits photo']]].map(g => `<div class="box">${g.map(([i, a, t, d]) => `<button class="it" data-a="${a}"><span class="ib">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub"><span class="cut">${d}</span></span></span></button>`).join('')}</div>`).join('')}
     <div class="box"><button class="it miss" data-a="logout"><span class="ib">${I('log-out')}</span><b>Se déconnecter</b></button><button class="it miss" data-a="delacct"><span class="ib">${I('trash-2')}</span><b>Supprimer mon compte</b></button></div></div>`);
   const seg = `<div class="seg act2" role="group" aria-label="Actus">${[['status', 'Statuts'], ['moments', 'Moments'], ['channels', 'Canaux'], ['officials', 'Officiels']].map(([k, n]) => `<button data-a="tab" data-v="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('')}</div>`;
   if (S.tab === 'status') return void ($('#list').innerHTML = h('Actus', ib('type', 'newstory', 'Statut texte') + ib('camera', 'storyfile', 'Photo ou vidéo')) + seg + `<div class="body">${stsHTML()}</div>`);
   if (S.tab === 'officials') return void ($('#list').innerHTML = h('Actus') + seg + `<div class="body">${ofcHTML()}</div>`);
-  if (S.tab === 'moments') return void ($('#list').innerHTML = h('Actus', ib('plus', 'mnew', 'Publier un moment')) + seg + momHTML(), momWatch());
+  if (S.tab === 'moments') return void ($('#list').innerHTML = h('Actus', ib('plus', 'mnew', 'Publier un moment')) + seg + `<div class="chips">${[['all', 'Pour vous'], ['subs', 'Abonnements']].map(([k, l]) => `<button data-a="mscope" data-v="${k}" aria-pressed="${MO.scope === k}">${l}</button>`).join('')}</div>` + momHTML(), momWatch());
   if (S.tab === 'channels') { $('#list').innerHTML = h('Actus', ib('plus', 'newchan', 'Créer un canal')) + seg + `<div class="find">${I('search')}<input id="cq" type="search" placeholder="Chercher un canal" aria-label="Chercher un canal" value="${esc(S.cq)}"></div><div class="body" id="crows"></div>`; return crows(); }
   if (S.tab === 'around') { $('#list').innerHTML = h('Autour', ib('map', 'armap', 'Voir la carte').replace('"ib"', '"ib only-m"') + ib('calendar-plus', 'evnew', 'Proposer un événement')) + '<div class="body" id="arw"></div>'; return aroundList(); }
   if (SHOP_TABS.includes(S.tab)) return void ($('#list').innerHTML = h('Boutique', S.tab === 'myshop' && SH.mine ? ib('plus', 'pnew', 'Nouvel article') : '') + `<div class="seg act2" role="group" aria-label="Boutique">${[['shop', 'Fil'], ['orders', 'Mes commandes'], ['myshop', 'Ma boutique']].map(([k, n]) => `<button data-a="tab" data-v="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('')}</div><div class="body" id="shw">${S.tab === 'shop' && SH.only ? '<div class="ord"><div class="row"><span class="grow s">Articles d’une seule boutique</span><button class="b sm alt" data-a="shopall">Tout le fil</button></div></div>' : ''}${shopHTML()}</div>`);
@@ -1572,15 +1572,15 @@ Object.assign(F, {
 });
 /* ---------- Moments : fil public plein écran de photos et de vidéos courtes (60 s, 50 Mo), visible de tous les membres sauf en cas de blocage.
    Fichiers dans l'espace privé « moments », ouverts par des liens temporaires. ---------- */
-const MO = { list: null, more: false, fail: false, busy: false, urls: new Map(), at: 0, who: new Map(), pics: [], vid: null, sound: false, io: null }, MPAGE = 12;
+const MO = { scope: 'all', list: null, more: false, fail: false, busy: false, urls: new Map(), at: 0, who: new Map(), pics: [], vid: null, sound: false, io: null }, MPAGE = 12;
 const MSEL = 'id, user_id, body, photos, video, poster, created_at, moment_likes(user_id), moment_comments(id, user_id, body, created_at)';
 const VEXT = { 'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov' };
 const momIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/mp4,video/webm,video/quicktime', multiple: true, hidden: true }); document.body.append(momIn);
 async function momFetch(older, one) {
   if (Date.now() - MO.at > 5 * 3600e3) { MO.urls.clear(); MO.at = Date.now(); }  // les liens des fichiers durent 6 heures
-  let q = sb.from('moments').select(MSEL).order('created_at', { ascending: false }).limit(MPAGE); if (older) q = q.lt('created_at', older); if (one) q = q.eq('id', one);
+  let q = sb.from('moments').select(MSEL).order('created_at', { ascending: false }).limit(MPAGE); if (older) q = q.lt('created_at', older); if (one) q = q.eq('id', one); else if (MO.scope === 'subs') { const f = await myFollows(); if (!f.length) return []; q = q.in('user_id', f); }
   const l = await run(q), ids = [...new Set(l.flatMap(m => [m.user_id, ...m.moment_likes.map(x => x.user_id), ...m.moment_comments.map(x => x.user_id)]))].filter(i => i !== S.me.id && !MO.who.has(i));
-  if (ids.length) (await run(sb.from('profiles').select('id, name, avatar_url').in('id', ids))).forEach(p => MO.who.set(p.id, p));
+  if (ids.length) (await run(sb.rpc('public_names', { p_ids: ids }))).forEach(p => MO.who.set(p.id, p));
   const ps = l.flatMap(m => [...m.photos, m.video, m.poster]).filter(p => p && !MO.urls.has(p));
   if (ps.length) (await run(sb.storage.from('moments').createSignedUrls(ps, 6 * 3600))).forEach(x => x.signedUrl && MO.urls.set(x.path, x.signedUrl));
   return l;
@@ -1602,7 +1602,7 @@ function momCard(m) {
   const media = m.video ? `<video src="${murl(m.video)}" poster="${murl(m.poster)}" loop playsinline muted preload="${eco() ? 'none' : 'metadata'}" data-a="mplay" data-v="${m.id}"></video>`
     : m.photos.length ? `<div class="tkp">${m.photos.map(u => `<img src="${murl(u)}" alt="" loading="lazy">`).join('')}</div>${m.photos.length > 1 ? `<span class="tkn">${m.photos.length} photos</span>` : ''}` : `<div class="tkt">${linkify(m.body)}</div>`;
   return `<article class="tk" data-id="${m.id}"><div class="tkm">${media}</div>
-    <div class="tki"><div class="row">${av(p.name, p.avatar_url, m.user_id, 'mini')}<b class="cut">${esc(p.name)}</b><span class="s">${ago(m.created_at)}</span></div>${m.body && !txt ? `<p>${linkify(m.body)}</p>` : ''}</div>
+    <div class="tki"><div class="row"><button class="row tkw" data-a="prof" data-v="${m.user_id}">${av(p.name, p.avatar_url, m.user_id, 'mini')}<b class="cut">${esc(p.name)}</b></button><span class="s">${ago(m.created_at)}</span></div>${m.body && !txt ? `<p>${linkify(m.body)}</p>` : ''}</div>
     <div class="tkb"><button class="tkl" data-a="mlike" data-v="${m.id}" aria-pressed="${L.some(x => x.user_id === S.me.id)}" aria-label="J’aime">${I('heart')}<span>${L.length ? nf(L.length) : ''}</span></button>
     <button class="tkc" data-a="mcom" data-v="${m.id}" aria-label="Commentaires">${I('message-circle')}<span>${n ? nf(n) : ''}</span></button>
     ${m.video ? `<button class="tks" data-a="msound" aria-label="Activer ou couper le son">${I(MO.sound ? 'volume-2' : 'volume-x')}</button>` : ''}
@@ -1611,6 +1611,7 @@ function momCard(m) {
 function momHTML() {
   if (MO.fail) return '<div class="body"><div class="empty"><p>Moments indisponibles.</p><button class="b sm" data-a="mload">Réessayer</button></div></div>';
   if (!MO.list) return '<div class="body"><div class="skel"></div><div class="skel"></div></div>';
+  if (!MO.list.length && MO.scope === 'subs') return `<div class="body"><div class="empty"><span class="big-i">${I('users')}</span><h3>Aucun moment de vos abonnements</h3><p class="mut">Touchez le nom d’un auteur dans « Pour vous » pour voir son profil et le suivre.</p></div></div>`;
   if (!MO.list.length) return `<div class="body"><div class="empty"><span class="big-i">${I('heart')}</span><h3>Partagez vos moments</h3><p class="mut">Photos et vidéos de 60 secondes, visibles de tous les membres de Break.</p><button class="b sm" data-a="mnew">Publier un moment</button></div></div>`;
   return (MO.one ? '<div class="ord"><div class="row"><span class="grow s">Un moment trouvé par la recherche</span><button class="b sm" data-a="mall">Tout le fil</button></div></div>' : '') + `<div class="body tok" id="tok">${MO.list.map(momCard).join('')}</div>`;
 }
@@ -1901,7 +1902,7 @@ async function findAll(raw) {
   if (k !== findSeq || !$('#gfr')) return;
   const sec = (t, l, f) => l.length ? `<h3 class="sec">${t}</h3>` + l.map(f).join('') : '', row = (a, v, ic, t, d) => `<button class="it" data-a="${a}" data-v="${esc(v)}"><span class="ib">${I(ic)}</span><span class="grow"><b class="cut">${t}</b>${d ? `<span class="sub">${d}</span>` : ''}</span></button>`;
   const html = sec('Discussions', convs, c => row('gochat', c.id, 'message-circle', esc(title(c)), ''))
-    + sec('Personnes', who.filter(p => p.id !== S.me.id), p => row('direct', p.id, 'user-plus', esc(p.name), '@' + esc(p.handle)))
+    + sec('Personnes', who.filter(p => p.id !== S.me.id), p => row('prof', p.id, 'user-plus', esc(p.name), '@' + esc(p.handle)))
     + sec('Messages', msgs.slice(0, 20), ([c, m]) => row('gomsg', c.id + '|' + m.id, 'message-circle', esc(title(c)), hit(m.body, lq) + ' · ' + ago(m.created_at)))
     + sec('Canaux', ch, c => row('gochan', c.id, 'radio', esc(c.name), ''))
     + sec('Articles', art, p => row('gochan', p.channel_id, 'newspaper', hit(p.title, lq), ago(p.created_at)))
@@ -1918,6 +1919,35 @@ Object.assign(A, {
   goshop(id) { $('#sheet').close(); SH.only = id; SH.feed = null; A.tab('shop'); },
   gomom(id) { $('#sheet').close(); MO.list = null; MO.one = id; A.tab('moments'); },
   mall() { MO.one = null; A.mload(); },
+});
+/* ---------- Profils publics et abonnements ---------- */
+const FOL = { ids: null };  // les membres que je suis, pour le fil « Abonnements »
+async function myFollows() { if (!FOL.ids) FOL.ids = (await run(sb.from('follows').select('followee_id').eq('follower_id', S.me.id).limit(1000))).map(x => x.followee_id); return FOL.ids; }
+async function profSheet(id) {
+  const [p] = await run(sb.rpc('public_profile', { p_user: id })); if (!p) return toast('Profil indisponible'); const mine = id === S.me.id;
+  const l = await run(sb.from('moments').select('id, body, photos, poster').eq('user_id', id).order('created_at', { ascending: false }).limit(12)).catch(() => []);
+  const ps = l.map(m => m.poster || m.photos[0]).filter(x => x && !MO.urls.has(x));
+  if (ps.length) (await run(sb.storage.from('moments').createSignedUrls(ps, 6 * 3600)).catch(() => [])).forEach(x => x.signedUrl && MO.urls.set(x.path, x.signedUrl));
+  const n = (k, v, t) => `<button data-a="pflist" data-v="${id}|${k}"><b>${nf(v)}</b><span class="s mut">${t}</span></button>`, th = m => { const u = m.poster || m.photos[0]; return `<button data-a="gomom" data-v="${m.id}" aria-label="Voir le moment">${u ? `<img src="${murl(u)}" alt="" loading="lazy">` : `<span>${esc((m.body || '').slice(0, 60))}</span>`}${m.poster ? `<i>${I('play')}</i>` : ''}</button>`; };
+  sheet(esc(p.name), `<div class="pfh">${av(p.name, p.avatar_url, p.id)}<div class="grow"><b>${esc(p.name)}</b><div class="s mut">@${esc(p.handle)}${p.follows_me && !mine ? ' · vous suit' : ''}</div>${p.about ? `<p class="s">${esc(p.about)}</p>` : ''}</div></div>
+    <div class="pfn">${n('followers', p.followers, p.followers > 1 ? 'abonnés' : 'abonné')}${n('following', p.following, p.following > 1 ? 'abonnements' : 'abonnement')}<span><b>${nf(p.moments)}</b><span class="s mut">moments</span></span></div>
+    ${mine ? '<p class="s mut">Votre profil public : nom, photo, présentation et moments sont visibles de tous les membres, sauf des personnes bloquées.</p>' : `<div class="row"><button class="b grow" data-a="pfollow" data-v="${id}|${p.i_follow ? 0 : 1}">${p.i_follow ? 'Ne plus suivre' : p.follows_me ? 'Suivre en retour' : 'Suivre'}</button><button class="follow" data-a="direct" data-v="${id}">${I('message-circle')} Message</button></div>`}
+    ${p.shop_id ? `<button class="it" data-a="goshop" data-v="${p.shop_id}"><span class="ib">${I('shopping-bag')}</span><span class="grow"><b class="cut">${esc(p.shop_name)}</b><span class="sub">Voir la boutique</span></span></button>` : ''}
+    ${l.length ? `<div class="pfg">${l.map(th).join('')}</div>` : '<p class="s mut">Aucun moment pour l’instant.</p>'}`);
+}
+Object.assign(A, {
+  prof: profSheet,
+  async pfollow(v) { const [id, on] = v.split('|'); await run(on === '1' ? sb.from('follows').insert({ follower_id: S.me.id, followee_id: id }) : sb.from('follows').delete().eq('follower_id', S.me.id).eq('followee_id', id));
+    FOL.ids = null; if (MO.scope === 'subs') { MO.list = null; loadMoms(); } toast(on === '1' ? 'Abonnement ajouté' : 'Abonnement retiré'); profSheet(id); },
+  async pflist(v) {
+    const [id, k] = v.split('|'), fw = k === 'followers', mine = id === S.me.id;
+    const rows = await run(sb.from('follows').select('follower_id, followee_id').eq(fw ? 'followee_id' : 'follower_id', id).order('created_at', { ascending: false }).limit(200));
+    const ids = rows.map(r => fw ? r.follower_id : r.followee_id), who = ids.length ? await run(sb.rpc('public_names', { p_ids: ids })) : [], by = new Map(who.map(p => [p.id, p]));
+    sheet(fw ? 'Abonnés' : 'Abonnements', ids.filter(x => by.has(x)).map(x => { const p = by.get(x); return `<div class="it"><button class="row grow" data-a="prof" data-v="${p.id}">${av(p.name, p.avatar_url, p.id)}<span class="grow"><b class="cut">${esc(p.name)}</b><span class="sub">@${esc(p.handle)}</span></span></button>${mine ? `<button class="follow" data-a="pfdrop" data-v="${p.id}|${k}">Retirer</button>` : ''}</div>`; }).join('') || '<p class="mut">Personne pour l’instant.</p>');
+  },
+  async pfdrop(v) { const [id, k] = v.split('|'); await run(k === 'followers' ? sb.from('follows').delete().eq('follower_id', id).eq('followee_id', S.me.id) : sb.from('follows').delete().eq('follower_id', S.me.id).eq('followee_id', id)); FOL.ids = null; A.pflist(S.me.id + '|' + k); },
+  myprof: () => profSheet(S.me.id),
+  mscope(k) { if (MO.scope === k) return; MO.scope = k; MO.one = null; MO.list = null; list(); loadMoms(); },
 });
 const busy = new WeakSet();
 async function guard(el, fn) { if (busy.has(el)) return; busy.add(el); try { await fn(); } catch (e) { toast(explain(e)); } finally { busy.delete(el); } }
