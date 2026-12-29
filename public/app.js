@@ -89,7 +89,7 @@ async function enter() {
   $('#auth').hidden = true; $('#app').hidden = false; draw();
   await restoreBox(); await refresh(); if (S.cached) return invite(); goLive(); invite(); googleBack();
   // Le module d'appel est chargé d'avance : décrocher devient immédiat.
-  setTimeout(() => { if (!navigator.connection?.saveData) livekit().catch(() => {}); }, 2500);
+  setTimeout(() => { if (!eco()) livekit().catch(() => {}); }, 2500);
 }
 // Tout ce qui demande le réseau : au démarrage, ou à son retour si Break s'est ouvert sans lui.
 function goLive() { if (S.live) return; S.live = true; E2E.init().catch(() => {}); loadPause(); listen(); syncPush(); loadMe(); restoreJobs(); const me = S.me.id; setTimeout(() => S.me?.id === me && stockUp(), 4000); }
@@ -141,7 +141,7 @@ const savedCache = async uid => { try { const c = await DB.get('files', 'cache')
 async function fromCache(uid) { const c = await savedCache(uid); if (S.me?.id === uid) return true; if (!c || S.me) return false; S = fresh(); Object.assign(S, { me: c.me, convs: c.convs, mem: new Map(c.mem), msgs: new Map(c.msgs), ready: true, cached: true }); setDown(true); enter(); return true; }
 let kt; const keepCache = () => { clearTimeout(kt); kt = setTimeout(() => { if (!S.me || !S.ready || S.cached) return; DB.put('files', { id: 'cache', me: S.me, convs: S.convs, mem: [...S.mem], msgs: [...S.msgs].filter(([k]) => conv(k)).map(([k, l]) => [k, l.filter(m => !m.pending && !m.failed && !m.job).slice(-40)]).filter(x => x[1].length) }).catch(() => {}); }, 1200); };
 // Charge d'avance les discussions récentes, pour pouvoir les lire sans réseau.
-async function stockUp() { if (navigator.connection?.saveData) return; const me = S.me.id; for (const c of S.convs.slice(0, 12)) { if (S.me?.id !== me || down) return; if (c.id === S.chat || (S.msgs.get(c.id) || []).some(m => new Date(m.created_at) >= new Date(c.last_message_at))) continue; try { await load(c.id); } catch { return; } } keepCache(); }
+async function stockUp() { if (eco()) return; const me = S.me.id; for (const c of S.convs.slice(0, 12)) { if (S.me?.id !== me || down) return; if (c.id === S.chat || (S.msgs.get(c.id) || []).some(m => new Date(m.created_at) >= new Date(c.last_message_at))) continue; try { await load(c.id); } catch { return; } } keepCache(); }
 let down = false, dt; const setDown = v => { if (down !== v) { down = v; document.querySelectorAll('.net').forEach(o => { o.hidden = !v; }); head(); } clearTimeout(dt); if (v || queued().length) dt = setTimeout(() => S.me && !document.hidden && navigator.onLine ? refresh() : setDown(down), 12e3); };
 const queued = () => [...S.msgs.values()].flat().filter(m => m.queued).sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
 const dropBox = id => DB.del('files', 'msg-' + id).catch(() => {});
@@ -262,7 +262,7 @@ function list() {
   const h = (t, b = '') => `<div class="head"><h2>${t}</h2>${b}</div><p class="net" role="status" ${down ? '' : 'hidden'}>Hors connexion. Vos messages partiront au retour du réseau.</p>`;
   if (S.tab === 'chats') { $('#list').innerHTML = h('Discussions', ib('layout-grid', 'mps', 'Mini-programmes') + ib('plus', 'new', 'Nouvelle discussion')) + `<div class="find">${I('search')}<input id="q" type="search" placeholder="Rechercher" aria-label="Rechercher" value="${esc(S.q)}"></div><div class="body"><div id="pz"></div><div class="chips">${[['all', 'Toutes'], ['new', 'Non lues'], ['grp', 'Groupes']].map(([k, l]) => `<button data-a="filter" data-v="${k}" aria-pressed="${S.filter === k}">${l}</button>`).join('')}</div><div id="nudge"></div><div id="rows"></div></div>`; nudge(); pauseCard(); return rows(); }
   if (S.tab === 'settings') return void ($('#list').innerHTML = h('Profil') + `<div class="body"><button class="it" data-a="edit">${av(S.me.name, S.me.avatar_url, S.me.id, 'av xl')}<span class="grow"><b class="cut" style="display:block;font-size:20px">${esc(S.me.name)}</b><span class="sub">@${esc(S.me.handle)}</span>${S.me.about ? `<span class="s" style="display:block">${esc(S.me.about)}</span>` : ''}</span>${I('chevron-right')}</button>
-    ${[[['palette', 'look', 'Apparence', THEMES.find(t => t[0] === (mem.get('theme') || 'majorelle'))?.[1] || ''], [pushed() ? 'bell' : 'bell-off', 'notif', 'Notifications', pushed() ? 'Activées sur cet appareil' : 'Désactivées sur cet appareil'], ['lock', 'verrou', 'Verrouiller Break', LOCK.cfg() ? (LOCK.cfg().bio ? 'Activé, avec empreinte ou visage' : 'Activé') : 'Code, mot de passe, empreinte ou visage']],
+    ${[[['palette', 'look', 'Apparence', THEMES.find(t => t[0] === (mem.get('theme') || 'majorelle'))?.[1] || ''], [pushed() ? 'bell' : 'bell-off', 'notif', 'Notifications', pushed() ? 'Activées sur cet appareil' : 'Désactivées sur cet appareil'], ['lock', 'verrou', 'Verrouiller Break', LOCK.cfg() ? (LOCK.cfg().bio ? 'Activé, avec empreinte ou visage' : 'Activé') : 'Code, mot de passe, empreinte ou visage'], ['gauge', 'eco', 'Économie de données', ECO[ecoMode()] + (eco() ? ' · active' : '')]],
       [['smartphone', 'devices', 'Mes appareils', 'Clés de chiffrement'], ['book-user', 'contacts', 'Mes contacts', 'Téléphone et Google'], ['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], ['ban', 'blocked', 'Personnes bloquées', S.blocks.length ? S.blocks.length + (S.blocks.length > 1 ? ' personnes' : ' personne') : 'Aucune']],
       [...(S.set.moderator ? [['shield', 'moderation', 'Modération', S.set.open_reports > 0 ? S.set.open_reports + ' à examiner' : 'Rien à examiner']] : []), ['smartphone', 'install', 'Installer Break', 'Sur téléphone, tablette et ordinateur'], ['info', 'about', 'À propos', 'Confidentialité et crédits photo']]].map(g => `<div class="box">${g.map(([i, a, t, d]) => `<button class="it" data-a="${a}"><span class="ib">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub"><span class="cut">${d}</span></span></span></button>`).join('')}</div>`).join('')}
     <div class="box"><button class="it miss" data-a="logout"><span class="ib">${I('log-out')}</span><b>Se déconnecter</b></button><button class="it miss" data-a="delacct"><span class="ib">${I('trash-2')}</span><b>Supprimer mon compte</b></button></div></div>`);
@@ -814,6 +814,9 @@ function nudge() {
 navigator.serviceWorker?.addEventListener('message', e => { if (/[?&]o=1/.test(e.data?.open || '')) return void (S.me && S.ready ? A.tab('myshop') : store.set('ecran', JSON.stringify({ tab: 'myshop' }))); if (/[?&]p=1/.test(e.data?.open || '')) { unnote('pause'); return void (S.me && S.ready ? loadPause().then(() => S.pause && sheets.pz()) : store.set('pause', '1')); } const url = e.data?.open || '', id = /[?&]m=([0-9a-f-]{36})/.exec(url)?.[1], a = /[?&]ok=1/.test(url) && /[?&]a=([0-9a-f-]{36})/.exec(url)?.[1]; if (!id) return;
   if (a) { if (call?.id === a && call.state === 'in') return void joinCall(a); store.set('repondre', a); if (S.ready) return void loadCalls(); } if (S.me && S.ready) { if (!call && conv(id) && S.chat !== id) { document.querySelectorAll('dialog[open]:not(#lock)').forEach(d => d.close()); openChat(id); } } else store.set('ouvrir', id); });
 
+/* ---------- Économie de données : « auto » suit le téléphone (économiseur de données, réseau lent ou mobile) ---------- */
+const ECO = { auto: 'Automatique', on: 'Toujours', off: 'Jamais' }, ecoMode = () => ECO[mem.get('eco')] ? mem.get('eco') : 'auto';
+function eco() { const m = ecoMode(), c = navigator.connection; return m === 'on' || (m === 'auto' && !!c && (c.saveData || /2g|3g/.test(c.effectiveType || '') || c.type === 'cellular')); }
 /* ---------- Moi : réglages, blocages ---------- */
 async function loadMe() {
   const who = S.me?.id; if (!who) return;
@@ -1596,7 +1599,7 @@ async function loadMoms(older) {
 const momOf = id => MO.list?.find(m => m.id === id), momWho = id => id === S.me.id ? S.me : MO.who.get(id) || { name: 'Membre de Break' }, murl = p => esc(MO.urls.get(p) || '');
 function momCard(m) {
   const p = momWho(m.user_id), mine = m.user_id === S.me.id, L = m.moment_likes, n = m.moment_comments.length, txt = !m.video && !m.photos.length;
-  const media = m.video ? `<video src="${murl(m.video)}" poster="${murl(m.poster)}" loop playsinline muted preload="metadata" data-a="mplay" data-v="${m.id}"></video>`
+  const media = m.video ? `<video src="${murl(m.video)}" poster="${murl(m.poster)}" loop playsinline muted preload="${eco() ? 'none' : 'metadata'}" data-a="mplay" data-v="${m.id}"></video>`
     : m.photos.length ? `<div class="tkp">${m.photos.map(u => `<img src="${murl(u)}" alt="" loading="lazy">`).join('')}</div>${m.photos.length > 1 ? `<span class="tkn">${m.photos.length} photos</span>` : ''}` : `<div class="tkt">${linkify(m.body)}</div>`;
   return `<article class="tk" data-id="${m.id}"><div class="tkm">${media}</div>
     <div class="tki"><div class="row">${av(p.name, p.avatar_url, m.user_id, 'mini')}<b class="cut">${esc(p.name)}</b><span class="s">${ago(m.created_at)}</span></div>${m.body && !txt ? `<p>${linkify(m.body)}</p>` : ''}</div>
@@ -1614,7 +1617,7 @@ function momHTML() {
 // Lance la vidéo visible, arrête les autres, et charge la suite avant d'arriver au bout.
 function momWatch() {
   const o = $('#tok'); if (!o) return; if (MO.io?.root !== o) { MO.io?.disconnect(); MO.io = new IntersectionObserver(es => es.forEach(e => {
-    const v = e.target.querySelector('video'); if (v) { if (e.isIntersecting) { v.muted = !MO.sound; v.play().catch(() => {}); } else v.pause(); }
+    const v = e.target.querySelector('video'); if (v) { if (e.isIntersecting && !eco()) { v.muted = !MO.sound; v.play().catch(() => {}); } else if (!e.isIntersecting) v.pause(); }
     if (e.isIntersecting) { const k = [...o.children].indexOf(e.target); if (k >= o.children.length - 3) loadMoms(MO.list.at(-1)?.created_at); }
   }), { root: o, threshold: .6 }); }
   o.querySelectorAll('.tk:not([data-w])').forEach(a => { a.dataset.w = 1; MO.io.observe(a); });
@@ -1655,7 +1658,10 @@ Object.assign(A, {
   mnew() { momFree(); sheet('Nouveau moment', `<form data-f="moment"><div class="pth" id="mth"></div><label>Texte<textarea id="mtx" rows="3" maxlength="2000" placeholder="Une légende, ou quelques mots"></textarea></label><button class="b">Publier</button><p class="s mut">Visible de tous les membres de Break, sauf des personnes que vous avez bloquées. Vidéo : 60 secondes et 50 Mo au plus.</p></form>`); mthumbs(); },
   mpic() { momIn.value = ''; momIn.click(); },
   mdrop(i) { if (i === 'v') { URL.revokeObjectURL(MO.vid.u); MO.vid = null; } else { const [x] = MO.pics.splice(+i, 1); if (x) URL.revokeObjectURL(x.u); } mthumbs(); },
-  mplay(id) { const v = $(`#tok [data-id="${id}"] video`); if (v) v.paused ? v.play().catch(() => {}) : v.pause(); },
+  mplay(id) { const v = $(`#tok [data-id="${id}"] video`); if (v) { v.muted = !MO.sound; v.paused ? v.play().catch(() => {}) : v.pause(); } },
+  eco() { const r = ([k, n], d) => `<button class="it" data-a="ecoset" data-v="${k}" aria-pressed="${k === ecoMode()}"><div class="grow"><b>${n}</b><div class="s mut">${d}</div></div>${k === ecoMode() ? I('check') : ''}</button>`;
+    sheet('Économie de données', `<p class="mut">Les vidéos ne se lancent plus seules et ne se chargent qu’au toucher ; Break ne prépare plus les discussions ni les appels à l’avance.</p>${r(['auto', ECO.auto], 'Quand le téléphone économise ses données, ou sur réseau mobile ou lent')}${r(['on', ECO.on], 'Sur tous les réseaux')}${r(['off', ECO.off], 'Jamais, même sur réseau mobile')}`); },
+  ecoset(k) { mem.set('eco', k === 'auto' ? null : k); A.eco(); if (S.tab === 'settings') list(); },
   msound() { MO.sound = !MO.sound; document.querySelectorAll('#tok video').forEach(v => { v.muted = !MO.sound; }); document.querySelectorAll('#tok .tks').forEach(b => { b.innerHTML = I(MO.sound ? 'volume-2' : 'volume-x'); }); },
   async mlike(id) {
     const m = momOf(id); if (!m) return; const on = m.moment_likes.some(x => x.user_id === S.me.id);
