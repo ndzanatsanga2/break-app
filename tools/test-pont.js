@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8'), m = /\/\/ pont:debut[^\n]*\n([\s\S]*?)\/\/ pont:fin/.exec(src);
 if (!m) { console.log('ECHEC : bloc du pont introuvable'); process.exit(1); }
-const { mpCheck, MP_METHODS, MP_UUID, MP_KEY } = new Function(m[1] + '; return { mpCheck, MP_METHODS, MP_UUID, MP_KEY };')();
+const { mpCheck, MP_METHODS, MP_UUID, MP_KEY, MP_GEO } = new Function(m[1] + '; return { mpCheck, MP_METHODS, MP_UUID, MP_KEY, MP_GEO };')();
 let bad = 0; const ok = (b, t) => { if (b) console.log('ok : ' + t); else { bad++; console.log('ECHEC : ' + t); } };
 const sans = { perms: [] }, avec = { perms: ['profil', 'partager'] }, msg = (method, params, id = 1) => ({ pont: 1, id, method, params });
 ok(mpCheck(sans, msg('ui.toast', { text: 'x' }), [], 0) === null, 'méthode libre acceptée');
@@ -12,6 +12,9 @@ ok(mpCheck(sans, msg('toString', {}), [], 0) === 'Méthode inconnue', 'méthode 
 ok(mpCheck(sans, msg('profil.nom'), [], 0) === 'Permission non déclarée par ce programme', 'profil sans permission déclarée');
 ok(mpCheck(avec, msg('profil.nom'), [], 0) === null, 'profil avec permission déclarée');
 ok(mpCheck(sans, msg('taux.devises'), [], 0) === null, 'taux de change sans permission');
+ok(mpCheck(sans, msg('lieu.position'), [], 0) !== null, 'position refusée sans permission déclarée');
+ok(mpCheck(sans, msg('meteo.prevision'), [], 0) === null, 'météo sans permission');
+ok(MP_GEO({ lat: 5.36, lon: -4.01 }) && !MP_GEO({ lat: 95, lon: 0 }) && !MP_GEO({ lat: '5', lon: 1 }) && !MP_GEO(null), 'coordonnées vérifiées');
 ok(mpCheck(sans, msg('partager.discussion', { text: 'x' }), [], 0) !== null, 'partage sans permission déclarée');
 ok(mpCheck(sans, { pont: 1, id: 'x', method: 'ui.toast' }, [], 0) === 'Message ignoré', 'identifiant invalide ignoré');
 ok(mpCheck(sans, null, [], 0) === 'Message ignoré' && mpCheck(sans, 'texte', [], 0) === 'Message ignoré', 'message quelconque ignoré');
@@ -23,5 +26,5 @@ ok(mpCheck(sans, msg('ui.toast', {}), h, 12000) === null, 'à nouveau permis apr
 ok(!MP_KEY.test('../x') && !MP_KEY.test('') && MP_KEY.test('liste'), 'clés de stockage contrôlées');
 ok(!MP_KEY.test('__proto__') && !MP_KEY.test('__x'), 'clé __proto__ refusée');
 ok(!MP_UUID.test('1 or 1=1') && MP_UUID.test('90000000-0000-4000-8000-000000000001'), 'identifiants contrôlés');
-ok(Object.values(MP_METHODS).every(v => v === null || ['profil', 'partager'].includes(v)), 'chaque permission est décrite');
+ok(Object.values(MP_METHODS).every(v => v === null || ['profil', 'partager', 'position'].includes(v)), 'chaque permission est décrite');
 console.log(bad ? bad + ' ECHEC(S)' : 'Tests du pont terminés'); process.exit(bad ? 1 : 0);

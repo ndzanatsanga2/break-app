@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Agenda</title><link rel="stylesheet" href="/mp/style.css"></head>
+<body>
+<h1>Agenda</h1>
+<label>Quoi<input id="t" maxlength="80" placeholder="Anniversaire de Fatou"></label>
+<div class="row"><label class="grow">Jour<input id="d" type="date"></label><label class="grow">Heure<input id="h" type="time"></label></div>
+<label>Où<input id="o" maxlength="80" placeholder="Facultatif"></label>
+<button id="add" type="button">Ajouter au calendrier</button>
+<p class="mut" id="vide">Aucun rendez-vous à venir.</p><ul id="l"></ul>
+<button class="alt" id="fin" type="button">Fermer</button>
+<script src="/mp/pont.js"></script><script src="/mp/agenda/app.js"></script>
+</body></html>

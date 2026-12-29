@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Petites annonces</title><link rel="stylesheet" href="/mp/style.css"></head>
+<body>
+<h1>Petites annonces</h1>
+<label>Titre<input id="t" maxlength="80" placeholder="Vends moto Yamaha, bon état"></label>
+<div class="row"><label class="grow">Prix (FCFA)<input id="p" type="number" inputmode="numeric" min="0" step="1" placeholder="Facultatif"></label><label class="grow">Lieu<input id="lieu" maxlength="60" placeholder="Yopougon"></label></div>
+<label>Description<textarea id="d" rows="4" maxlength="800"></textarea></label>
+<label>Contact<input id="c" maxlength="40" placeholder="+225 07 00 00 00 00"></label>
+<div class="row"><button class="grow" id="env" type="button">Envoyer dans une discussion</button><button class="alt" id="garder" type="button">Garder</button></div>
+<h2>Mes annonces</h2><p class="mut" id="vide">Aucune annonce gardée.</p><ul id="l"></ul>
+<button class="alt" id="fin" type="button">Fermer</button>
+<script src="/mp/pont.js"></script><script src="/mp/annonces/app.js"></script>
+</body></html>

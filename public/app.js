@@ -1803,10 +1803,15 @@ function chanExtra(c) {
 const MPS = [
   { id: 'convertisseur', name: 'Convertisseur de devises', about: 'FCFA, euro, naira, dollar… plus de 160 devises', icon: 'repeat', perms: [] },
   { id: 'courses', name: 'Liste de courses', about: 'Une liste gardée sur cet appareil, à envoyer à vos proches', icon: 'check-check', perms: ['profil', 'partager'] },
+  { id: 'agenda', name: 'Agenda', about: 'Vos rendez-vous, à envoyer dans une discussion', icon: 'calendar-days', perms: ['partager'] },
+  { id: 'cagnotte', name: 'Cagnotte', about: 'Qui a donné combien, suivi à la main, sans paiement', icon: 'users', perms: ['partager'] },
+  { id: 'annonces', name: 'Petites annonces', about: 'Rédigez une annonce et envoyez-la à vos proches', icon: 'megaphone', perms: ['profil', 'partager'] },
+  { id: 'priere', name: 'Horaires de prière', about: 'Les cinq prières du jour, calculées sur l’appareil', icon: 'clock', perms: ['position'] },
+  { id: 'meteo', name: 'Météo', about: 'Le temps du jour et des cinq jours à venir', icon: 'sun', perms: ['position'] },
 ];
-const PERMS = { profil: 'connaître votre nom et votre photo de profil', partager: 'préparer un message à envoyer dans la discussion de votre choix' };
+const PERMS = { profil: 'connaître votre nom et votre photo de profil', partager: 'préparer un message à envoyer dans la discussion de votre choix', position: 'connaître votre position, arrondie à un kilomètre environ' };
 // pont:debut — règles du pont, sans effet de bord (testées par tools/test-pont.js)
-const MP_METHODS = { 'ui.toast': null, 'ui.close': null, 'stockage.lire': null, 'stockage.ecrire': null, 'profil.nom': 'profil', 'partager.discussion': 'partager', 'ouvrir.boutique': null, 'ouvrir.canal': null, 'taux.devises': null };
+const MP_METHODS = { 'ui.toast': null, 'ui.close': null, 'stockage.lire': null, 'stockage.ecrire': null, 'profil.nom': 'profil', 'partager.discussion': 'partager', 'ouvrir.boutique': null, 'ouvrir.canal': null, 'taux.devises': null, 'lieu.position': 'position', 'meteo.prevision': null };
 function mpCheck(p, d, hits, now) {
   if (!d || typeof d !== 'object' || d.pont !== 1 || !Number.isInteger(d.id)) return 'Message ignoré';
   if (!Object.hasOwn(MP_METHODS, d.method)) return 'Méthode inconnue';
@@ -1817,7 +1822,7 @@ function mpCheck(p, d, hits, now) {
   const need = MP_METHODS[d.method]; if (need && !p.perms.includes(need)) return 'Permission non déclarée par ce programme';
   return null;
 }
-const MP_UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, MP_KEY = /^(?!__)[\w-]{1,40}$/;
+const MP_UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/, MP_KEY = /^(?!__)[\w-]{1,40}$/, MP_GEO = x => Number.isFinite(x?.lat) && Number.isFinite(x?.lon) && Math.abs(x.lat) <= 90 && Math.abs(x.lon) <= 180;
 // pont:fin
 const MP = { cur: null, hits: [] }, mpOk = id => { try { return JSON.parse(mem.get('mp-ok-' + id)) || {}; } catch { return {}; } };
 const mpData = id => { try { return JSON.parse(mem.get('mp-data-' + id)) || {}; } catch { return {}; } };
@@ -1842,10 +1847,17 @@ async function mpRates() {
     const v = { base: 'EUR', maj: r.time_last_update_unix * 1000, taux: { ...t, ...FCFA } }; mem.set('taux', JSON.stringify({ at: Date.now(), v })); return v;
   } catch { return c ? { ...c.v, ancien: true } : { base: 'EUR', maj: null, taux: FCFA, horsLigne: true }; }
 }
+// Météo (Open-Meteo, sans clé), demandée par Break pour le mini-programme, avec une position arrondie à 10 km environ. Gardée une heure.
+async function mpWeather(lat, lon) {
+  const a = Math.round(lat * 10) / 10, o = Math.round(lon * 10) / 10; try { const c = JSON.parse(mem.get('meteo')); if (c.k === a + ',' + o && Date.now() - c.at < 3600e3) return c.v; } catch {}
+  const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${a}&longitude=${o}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=6`, { referrerPolicy: 'no-referrer' }).then(x => x.ok ? x.json() : Promise.reject(Error('Météo indisponible'))).catch(() => { throw Error('Météo indisponible pour l’instant'); });
+  const v = { maintenant: r.current, jours: r.daily, fuseau: r.timezone }; mem.set('meteo', JSON.stringify({ k: a + ',' + o, at: Date.now(), v })); return v;
+}
 async function mpRun(p, m, x) {
   if (m === 'ui.toast') return void toast(String(x?.text ?? '').slice(0, 200));
   if (m === 'ui.close') return void mpClose();
   if (m === 'taux.devises') return mpRates();
+  if (m === 'meteo.prevision') { if (!MP_GEO(x)) throw Error('Lieu inconnu'); return mpWeather(x.lat, x.lon); }
   if (m === 'stockage.lire') { if (!MP_KEY.test(x?.key || '')) throw Error('Clé invalide'); return mpData(p.id)[x.key] ?? null; }
   if (m === 'stockage.ecrire') {
     if (!MP_KEY.test(x?.key || '')) throw Error('Clé invalide'); const o = mpData(p.id); if (x.value == null) delete o[x.key]; else o[x.key] = x.value;
@@ -1855,6 +1867,7 @@ async function mpRun(p, m, x) {
   if (m === 'ouvrir.canal') { if (!MP_UUID.test(x?.id || '')) throw Error('Canal inconnu'); mpClose(); return void A.chan(x.id); }
   const k = MP_METHODS[m]; if (!await mpAsk(p, k)) throw Error('Autorisation refusée');
   if (m === 'profil.nom') return { nom: S.me.name, photo: S.me.avatar_url || null };
+  if (m === 'lieu.position') { try { const g = await locate(); return { lat: Math.round(g.lat * 100) / 100, lon: Math.round(g.lon * 100) / 100 }; } catch { throw Error('Position indisponible : autorisez-la pour Break, ou choisissez une ville'); } }
   if (m === 'partager.discussion') {
     const t = String(x?.text ?? '').trim().slice(0, 2000); if (!t) throw Error('Rien à partager');
     return new Promise((ok, no) => {

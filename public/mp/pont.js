@@ -15,5 +15,6 @@
     nom: () => call('profil.nom'), partager: text => call('partager.discussion', { text }),
     boutique: id => call('ouvrir.boutique', { id }), canal: id => call('ouvrir.canal', { id }),
     taux: () => call('taux.devises'),
+    position: () => call('lieu.position'), meteo: (lat, lon) => call('meteo.prevision', { lat, lon }),
   };
 })();

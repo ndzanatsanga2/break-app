@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Cagnotte</title><link rel="stylesheet" href="/mp/style.css"></head>
+<body>
+<h1 id="nom">Cagnotte</h1>
+<p class="mut">Suivi à la main : Break ne collecte ni ne transfère d’argent.</p>
+<div class="row"><label class="grow">Pour quoi<input id="titre" maxlength="60" placeholder="Mariage de Koffi"></label><label class="grow">Objectif (FCFA)<input id="obj" type="number" inputmode="numeric" min="0" step="1"></label></div>
+<div class="barre"><i id="bar"></i></div><p class="big" id="tot">0 FCFA</p><p class="mut" id="reste"></p>
+<div class="row"><input id="qui" class="grow" maxlength="40" placeholder="Qui ?"><input id="mt" type="number" inputmode="numeric" min="1" step="1" placeholder="Montant" style="max-width:130px"><button id="add" type="button">+</button></div>
+<ul id="l"></ul>
+<div class="row"><button class="grow" id="env" type="button">Envoyer le point dans une discussion</button><button class="alt" id="raz" type="button">Effacer</button></div>
+<button class="alt" id="fin" type="button">Fermer</button>
+<script src="/mp/pont.js"></script><script src="/mp/cagnotte/app.js"></script>
+</body></html>
