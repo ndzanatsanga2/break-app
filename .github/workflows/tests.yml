@@ -1,0 +1,29 @@
+name: Tests
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  base:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Règles d'accès (PostgreSQL 16 temporaire)
+        run: |
+          test -x /usr/lib/postgresql/16/bin/initdb || { sudo apt-get update && sudo apt-get install -y postgresql-16; }
+          bash supabase/tests/run.sh
+  application:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --check public/app.js && node --check public/sw.js
+      - run: node tools/test-pont.js
+      - run: node tools/test-qr.js
+      - name: sw.js à jour (sinon lancer tools/version.sh)
+        run: bash tools/version.sh && git diff --exit-code

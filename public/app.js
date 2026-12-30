@@ -166,12 +166,35 @@ function invite() { const e = store.get('ecran'); if (e) { store.set('ecran', nu
 /* ---------- Données ---------- */
 async function all(make) { const out = []; for (let i = 0; ; i += 1000) { const r = await run(make().range(i, i + 999)); out.push(...r); if (r.length < 1000) return out; } }
 let rt; const soonRefresh = () => { clearTimeout(rt); rt = setTimeout(refresh, 250); };
-async function refresh() {
+// Déchiffre le dernier message de chaque discussion, pour la liste.
+async function openLast(convs) {
+  const last = convs.filter(c => c.last_enc).map(c => ({ c, id: c.last_id, conversation_id: c.id, sender_id: c.last_sender, enc: c.last_enc, ek: c.last_ek })); await E2E.open(last);
+  last.forEach(m => { m.c.last_body = m.body || null; m.c.last_locked = !!m.locked; if (m.fk) Object.assign(m.c, { last_file_type: m.file_type, last_file_name: m.file_name, last_file_wave: m.file_wave }); });
+}
+// Un message arrive : on ne relit que sa discussion. Discussion inconnue ou rechargement en cours : on relit tout.
+let refreshing = 0; const turn = new Map();
+async function refreshOne(cid) {
+  const who = S.me?.id; if (!who) return; if (!S.ready || S.cached || down || !conv(cid)) return refresh(); if (refreshing) return soonRefresh();
+  const t = (turn.get(cid) || 0) + 1; turn.set(cid, t);
+  try {
+    const l = await soon(run(sb.rpc('my_conversation', { p_id: cid })), 20e3); await openLast(l);
+    if (S.me?.id !== who || turn.get(cid) !== t) return; if (!l.length || refreshing) return soonRefresh();
+    S.convs = [l[0], ...S.convs.filter(c => c.id !== cid)].sort((a, b) => new Date(b.last_message_at) - new Date(a.last_message_at));
+    rail(); if (S.tab === 'chats') rows(); if (S.chat === cid) { head(); log(true); } keepCache(); flush();
+  } catch { return refresh(); }
+}
+// Quelqu'un a lu : le serveur dit qui et quand, rien à recharger.
+function onRead({ conversation_id: cid, read, at }) {
+  const p = people(cid).find(x => x.id === read), c = conv(cid); if (!p || !c) return soonRefresh(); if (new Date(at) > new Date(p.read)) p.read = at;
+  if (read === S.me.id) { if (c.unread > 0) refreshOne(cid); } else if (S.chat === cid) log(true);
+}
+async function refresh() { refreshing++; try { await refreshAll(); } finally { refreshing--; } }
+async function refreshAll() {
   const who = S.me?.id; if (!who) return;
   try {
     if (!(await soon(sb.auth.getSession(), 15e3)).data.session) throw { message: 'fetch' };
     const [convs, mem] = await soon(Promise.all([run(sb.rpc('my_conversations')), all(() => sb.from('members').select('conversation_id,user_id,role,last_read_at,profiles(name,handle,avatar_url,about)').order('conversation_id').order('user_id'))]), 20e3);
-    const last = convs.filter(c => c.last_enc).map(c => ({ c, id: c.last_id, conversation_id: c.id, sender_id: c.last_sender, enc: c.last_enc, ek: c.last_ek })); await E2E.open(last); last.forEach(m => { m.c.last_body = m.body || null; m.c.last_locked = !!m.locked; if (m.fk) Object.assign(m.c, { last_file_type: m.file_type, last_file_name: m.file_name, last_file_wave: m.file_wave }); });
+    await openLast(convs);
     if (S.me?.id !== who) return; setDown(false); const back = S.cached; S.cached = false; if (back) goLive();
     S.convs = convs; S.mem = new Map(); mem.forEach(m => { if (!S.mem.has(m.conversation_id)) S.mem.set(m.conversation_id, []); S.mem.get(m.conversation_id).push({ ...m.profiles, id: m.user_id, role: m.role, read: m.last_read_at }); });
     if (!S.ready) { S.ready = true; nudge(); }
@@ -223,7 +246,8 @@ async function listen() {
   await sb.realtime.setAuth();
   live = sb.channel('user:' + S.me.id, { config: { private: true } })
     .on('broadcast', { event: 'message' }, ({ payload }) => onMessage(payload))
-    .on('broadcast', { event: 'members' }, ({ payload }) => { E2E.st.delete(payload?.conversation_id); soonRefresh(); })
+    .on('broadcast', { event: 'members' }, ({ payload }) => { if (payload?.read) return onRead(payload); E2E.st.delete(payload?.conversation_id); soonRefresh(); })
+    .on('broadcast', { event: 'programme' }, () => progFails())
     .on('broadcast', { event: 'cles' }, () => { E2E.st.clear(); setTimeout(() => S.chat && plainBar(), 1500); })
     .on('broadcast', { event: 'call' }, () => loadCalls())
     .on('broadcast', { event: 'status' }, () => loadSts())
@@ -234,10 +258,10 @@ async function listen() {
 }
 async function onMessage({ conversation_id: c, message_id: id }) {
   if (S.msgs.has(c)) try { const l = await E2E.open(await run(sb.from('messages').select(MSG).eq('id', id))); merge(c, l); await cited(c, l); const w = l[0]?.sender_id; if (S.chat === c && S.typing.has(w)) { clearTimeout(S.typing.get(w)); S.typing.delete(w); head(); } if (S.chat === c) log(); } catch {}
-  await refresh(); if (S.chat === c) readNow();
+  await refreshOne(c); if (S.chat === c) readNow();
 }
 // Rattrape ce qui a été manqué (veille du téléphone, coupure).
-async function catchUp() { if (!S.me) return; loadMe(); loadPause(); loadSts(); loadChans(); if (S.chan) loadPosts(S.chan); await refresh(); loadCalls(); if (S.chat) try { await load(S.chat); log(); readNow(); } catch {} }
+async function catchUp() { if (!S.me) return; loadMe(); loadPause(); loadSts(); loadChans(); if (S.chan) loadPosts(S.chan); await refresh(); loadCalls(); progFails(); if (S.chat) try { await load(S.chat); log(); readNow(); } catch {} }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.me && !$('#app').hidden) catchUp(); });
 addEventListener('online', () => S.me && !$('#app').hidden && setTimeout(catchUp, 300));
 function stopRoom() { if (room) sb.removeChannel(room); room = null; S.typing.clear(); S.online.clear(); }
@@ -381,7 +405,7 @@ async function deliver(m) {
   if (error && error.code !== '23505') { m.pending = false; m.failed = true; if (S.chat === m.conversation_id) log(); if (error.code === '42501') toast(conv(m.conversation_id)?.kind === 'direct' ? 'Cette personne ne reçoit pas vos messages' : 'Envoi refusé'); return; }
   if (m.job) dropJob(m.id);
   try { merge(m.conversation_id, await E2E.open(await run(sb.from('messages').select(MSG).eq('id', m.id)))); } catch { m.pending = false; }
-  if (S.chat === m.conversation_id) log(); keepCache(); soonRefresh();
+  if (S.chat === m.conversation_id) log(); keepCache(); refreshOne(m.conversation_id);
 }
 
 // Au doigt : glisser un message vers la droite pour y répondre, appui long pour les autres actions.
@@ -1276,7 +1300,7 @@ const sheets = {
   newcall: () => sheet('Nouvel appel', S.convs.length ? `<div>${S.convs.map(c => `<div class="opt">${pic(c)}<b class="grow cut">${esc(title(c))}</b>${ib('phone', 'call', 'Appel audio', c.id)}${ib('video', 'vcall', 'Appel vidéo', c.id)}</div>`).join('')}</div>` : '<p class="mut">Ouvrez d’abord une discussion avec la personne à appeler.</p><button class="b" data-a="new">Nouvelle discussion</button>'),
   newchan: () => { draft = null; sheet('Nouveau canal', `${chanForm('channel', 'Créer le canal')}<p class="s mut">Vous seul publiez. Un canal est public : toute personne inscrite sur Break peut le trouver et le lire. Vous pourrez ajouter une photo juste après.</p>`); },
   chaninfo: () => { const c = chanOf(S.chan); sheet('Canal', `<div class="center">${bigAv(c.name, c.avatar_url, c.id)}<h2>${esc(c.name)} ${ofc(c)}</h2><p class="mut">${subs(c)}</p></div><div>${chanExtra(c)}<button class="opt" data-a="chanlink">${I('user-plus')}<b>Copier le lien du canal</b></button>${c.mine ? `<button class="opt" data-a="editchan">${I('settings')}<b>Modifier le canal</b></button><button class="opt miss" data-a="delchan">${I('x')}<b>Supprimer le canal</b></button>` : `<button class="opt miss" data-a="signaler" data-v="channel|${c.id}">${I('flag')}<b>Signaler ce canal</b></button>`}</div>`); },
-  editchan: again => { if (again !== true) draft = null; sheet('Modifier le canal', chanForm('savechan', 'Enregistrer', chanOf(S.chan))); },
+  editchan: again => { if (again !== true) draft = null; sheet('Modifier le canal', chanForm('savechan', 'Enregistrer', chanOf(S.chan)) + (chanOf(S.chan)?.official === 'yes' ? '<p class="s mut">Tout changement de nom, de photo ou de description retire le badge officiel jusqu’à un nouvel examen.</p>' : '')); },
   editgroup: again => { if (again !== true) draft = null; const c = conv(S.chat); sheet('Modifier le groupe', `<form data-f="savegroup">${photoBlock('group', c.name, c.avatar_url, c.id)}<label>Nom du groupe<input id="gn2" maxlength="50" value="${esc(draft?.gn2 ?? c.name)}"></label><button class="b">Enregistrer</button></form>`); },
   delchan: () => sheet('Supprimer ce canal ?', '<p>Toutes ses publications seront effacées pour tout le monde. C’est définitif.</p><button class="b" data-a="delchanok">Supprimer le canal</button><button class="b alt" data-a="close">Garder le canal</button>'),
   delpost: id => sheet('Supprimer cette publication ?', `<p>Elle disparaîtra pour tous vos abonnés.</p><button class="b" data-a="delpostok" data-v="${esc(id)}">Supprimer</button><button class="b alt" data-a="close">Garder</button>`),
@@ -1496,9 +1520,11 @@ async function loadShop() {
   if (S.tab === t) { list(); pane(); }
 }
 const pcard = p => `<button class="pc" data-a="prod" data-v="${p.id}"><img src="${esc(p.photos[0])}" alt="" loading="lazy"><b class="cut">${esc(p.title)}</b><span>${fcfa(p.price)}</span></button>`;
+// Mêmes conditions que review_order.
+const reviewable = x => x.status === 'delivered' || (!!x.accepted_at && (x.status === 'refused' || (x.status === 'accepted' && Date.now() - new Date(x.accepted_at) > 7 * 864e5)));
 function orow(x, seller) {
   const go = (st, l, alt = ' alt') => `<button class="b sm${alt}" data-a="ost" data-v="${x.id}|${st}">${l}</button>`, who = seller ? x.buyer_id : x.shops?.owner_id;
-  const done = ['delivered', 'refused', 'cancelled'].includes(x.status), btn = (done ? `<button class="b sm alt" data-a="ohide" data-v="${x.id}">Retirer de ma liste</button>` : '') + (seller ? (x.status === 'pending' ? go('accepted', 'Accepter', '') + go('refused', 'Refuser') : x.status === 'accepted' ? (x.shipped_at ? '' : `<button class="b sm alt" data-a="oship" data-v="${x.id}">En route</button>`) + go('delivered', 'Marquer livrée', '') + go('refused', 'Refuser') : '') : x.status === 'pending' ? go('cancelled', 'Annuler') : x.status === 'delivered' ? `<button class="b sm${SH.myrev.has(x.id) ? ' alt' : ''}" data-a="orev" data-v="${x.id}">${SH.myrev.has(x.id) ? 'Votre avis : ' + stars(SH.myrev.get(x.id).stars) : 'Donner un avis'}</button>` : '');
+  const done = ['delivered', 'refused', 'cancelled'].includes(x.status), btn = (done ? `<button class="b sm alt" data-a="ohide" data-v="${x.id}">Retirer de ma liste</button>` : '') + (seller ? (x.status === 'pending' ? go('accepted', 'Accepter', '') + go('refused', 'Refuser') : x.status === 'accepted' ? (x.shipped_at ? '' : `<button class="b sm alt" data-a="oship" data-v="${x.id}">En route</button>`) + go('delivered', 'Marquer livrée', '') + go('refused', 'Refuser') : '') : (x.status === 'pending' ? go('cancelled', 'Annuler') : x.status === 'accepted' ? go('delivered', 'J’ai reçu ma commande', '') : '') + (reviewable(x) ? `<button class="b sm${SH.myrev.has(x.id) ? ' alt' : ''}" data-a="orev" data-v="${x.id}">${SH.myrev.has(x.id) ? 'Votre avis : ' + stars(SH.myrev.get(x.id).stars) : 'Donner un avis'}</button>` : ''));
   return `<div class="ord"><div class="row"><b class="grow cut">${x.qty} × ${esc(x.title)}</b><span class="st ${x.status}">${x.status === 'accepted' && x.shipped_at ? 'En route' : OST[x.status]}</span></div>
     <p class="s mut">${fcfa(x.total)} · ${dayName(x.created_at)}${seller ? '' : ' · ' + esc(x.shops?.name || 'Boutique')}</p>${seller ? `<p class="s">${esc(x.place)} · <a href="tel:${esc(x.phone)}">${esc(x.phone)}</a></p>${x.note ? `<p class="s mut">${esc(x.note)}</p>` : ''}` : ''}${oSteps(x)}
     <div class="row">${btn}${who ? `<button class="b sm alt" data-a="direct" data-v="${who}">${seller ? 'Écrire au client' : 'Écrire au vendeur'}</button>` : ''}</div></div>`;
@@ -1516,7 +1542,7 @@ function tradeHTML() {
   const sk = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>', none = (i, t, d, b = '') => `<div class="empty"><span class="big-i">${I(i)}</span><h3>${t}</h3><p class="mut">${d}</p>${b}</div>`;
   if (SH.fail) return '<div class="empty"><p>Espace commerçant indisponible.</p><button class="b sm" data-a="shload">Réessayer</button></div>';
   if (SH.mine === undefined) return sk;
-  if (!SH.mine) return none('package', 'Réservé aux commerçants', 'Pour ceux qui vendent régulièrement et ont un vrai stock. Présentez votre activité : la modération de Break examine chaque demande.', '<button class="b sm" data-a="askshop">Faire une demande</button>');
+  if (!SH.mine || SH.mine.status === 'closed') return none('package', 'Réservé aux commerçants', 'Pour ceux qui vendent régulièrement et ont un vrai stock. Présentez votre activité : la modération de Break examine chaque demande.', '<button class="b sm" data-a="askshop">Faire une demande</button>');
   if (SH.mine.status === 'pending') return none('package', 'Demande en cours d’examen', `La modération examine la demande de « ${esc(SH.mine.name)} ». Votre espace s’ouvrira ici dès qu’elle sera acceptée.`, '<button class="b sm alt" data-a="shopclose">Retirer ma demande</button>');
   if (!trader()) return none('package', 'Demande refusée', 'La modération n’a pas accepté votre demande. Vous pouvez en refaire une en décrivant mieux votre activité.', '<button class="b sm" data-a="askshop">Refaire une demande</button>');
   if (!SH.prods || !SH.inbox) return sk;
@@ -1744,6 +1770,7 @@ Object.assign(F, {
     const body = $('#mtx').value.trim() || null, subtitle = $('#mst').value.trim() || null, light = MO.vid && $('#mlt').checked, btn = $('[data-f=moment] .b'), id = crypto.randomUUID(), box = sb.storage.from('moments'), sent = [], up = async (b, ext, type) => { const p = `${S.me.id}/${id}/${crypto.randomUUID()}.${ext}`; await run(box.upload(p, b, { contentType: type })); sent.push(p); return p; };
     if (!body && !MO.pics.length && !MO.vid) { toast('Ajoutez une photo, une vidéo ou quelques mots'); return $('#mtx').focus(); }
     let vf = MO.vid?.f; if (light) { const s = await shrink(vf, x => { btn.textContent = `Allègement de la vidéo… ${Math.round(x * 100)} %`; }); btn.textContent = 'Publier'; if (s) vf = s; }
+    if (MO.vid || MO.pics.length) await run(sb.rpc('storage_check'));
     try {
       let row = { id, user_id: S.me.id, body, subtitle, photos: [] };
       if (MO.vid) { toast('Envoi de la vidéo…'); const poster = await up(MO.vid.b, 'jpg', 'image/jpeg'), vt = vf.type.split(';')[0], video = await up(vf, VEXT[vt], vt); row = { ...row, video, poster }; }
@@ -1825,7 +1852,7 @@ const artTop = p => `${p.cover_url ? `<img class="shot" src="${esc(p.cover_url)}
 function chanExtra(c) {
   const o = (i, a, t, v = '') => `<button class="opt" data-a="${a}" data-v="${esc(v)}">${I(i)}<b>${t}</b></button>`;
   return o('qr-code', 'chanqr', 'Code QR du canal', c.id) + (c.shop_id ? o('shopping-bag', 'shopof', 'Voir la boutique', c.shop_id) : '') + (!c.mine ? '' : o('newspaper', 'artnew', 'Écrire un article') + o('shopping-bag', 'chanshop', c.shop_id ? 'Délier ma boutique' : 'Lier ma boutique')
-    + ((c.official || 'none') === 'none' ? o('badge-check', 'askofc', 'Demander le statut officiel') : `<p class="s mut" style="padding:6px 10px">${c.official === 'yes' ? 'Compte officiel vérifié. Le renommer le fait repasser en examen.' : 'Statut officiel : demande en cours d’examen par la modération.'}</p>`));
+    + ((c.official || 'none') === 'none' ? o('badge-check', 'askofc', 'Demander le statut officiel') : `<p class="s mut" style="padding:6px 10px">${c.official === 'yes' ? 'Compte officiel vérifié. Changer son nom, sa photo ou sa description le fait repasser en examen.' : 'Statut officiel : demande en cours d’examen par la modération.'}</p>`));
 }
 /* ---------- Mini-programmes : petites applications du dépôt (public/mp/), ouvertes dans une fenêtre isolée (sandbox sans allow-same-origin, sans réseau).
    Elles ne parlent à Break que par un pont de messages : méthodes en liste fermée, permissions déclarées ici et accordées par la personne. ---------- */
@@ -1937,10 +1964,10 @@ Object.assign(A, {
   callsclear() { sure('Effacer l’historique des appels ?', 'Les appels disparaissent de votre historique seulement.', 'callsok', 'Tout effacer'); },
   async callsok() { await run(sb.rpc('hide_calls', { p_calls: (S.calls || []).filter(c => c.ended_at).map(c => c.id) })); $('#sheet').close(); toast('Historique effacé'); loadCalls(); },
   async ohide(id) { await run(sb.rpc('hide_order', { p_order: id })); toast('Commande retirée de votre liste'); loadShop(); },
-  shopclose() { if (!trader()) return sure('Retirer la demande ?', 'Votre demande de commerçant est supprimée. Vous pourrez en refaire une plus tard.', 'shopcloseok', 'Retirer ma demande'); sure('Fermer la boutique ?', 'La boutique, ses articles et leurs photos sont supprimés, ainsi que l’historique de ses commandes, pour vous comme pour vos clients. Les commandes en cours doivent d’abord être livrées ou refusées.', 'shopcloseok', 'Fermer définitivement'); },
+  shopclose() { if (!trader()) return sure('Retirer la demande ?', 'Votre demande de commerçant est supprimée. Vous pourrez en refaire une plus tard.', 'shopcloseok', 'Retirer ma demande'); sure('Fermer la boutique ?', 'Vos articles et leurs photos sont supprimés, et vous n’avez plus accès aux commandes passées. Vos clients gardent les leurs, et les avis reviennent si vous rouvrez une boutique. Les commandes en cours doivent d’abord être livrées ou refusées.', 'shopcloseok', 'Fermer la boutique'); },
   async shopcloseok() {
-    const id = SH.mine.id, ph = (SH.prods || []).flatMap(p => p.photos).map(photoPath).filter(Boolean);
-    await run(sb.from('shops').delete().eq('id', id)); if (ph.length) sb.storage.from('avatars').remove(ph).then(() => {});
+    const ph = (SH.prods || []).flatMap(p => p.photos).map(photoPath).filter(Boolean);
+    await run(sb.rpc('close_shop')); if (ph.length) sb.storage.from('avatars').remove(ph).then(() => {});
     $('#sheet').close(); toast(trader() ? 'Boutique fermée' : 'Demande retirée'); SH.mine = null; SH.prods = SH.inbox = null; loadShop();
   },
   delacct() { sheet('Supprimer mon compte ?', `<form data-f="delacct"><p>Votre profil, vos statuts, moments, canaux et votre boutique sont supprimés définitivement. <b>On ne peut pas revenir en arrière.</b></p><p class="s mut">Les messages et fichiers déjà envoyés restent chez vos correspondants, sous le nom « Ancien membre ». Pour les effacer, supprimez-les avant.</p><label>Écrivez SUPPRIMER pour confirmer<input id="dac" autocomplete="off" autocapitalize="characters"></label><button class="b miss">Supprimer mon compte</button></form>`); },
@@ -2172,8 +2199,20 @@ const EPH = [[null, 'Désactivés'], [3600, '1 heure'], [86400, '24 heures'], [6
 const unexp = m => !m.expires_at || new Date(m.expires_at) > Date.now();
 setInterval(() => { const l = S.chat && S.msgs.get(S.chat); if (l?.some(m => !unexp(m))) { S.msgs.set(S.chat, l.filter(unexp)); log(true); } }, 30e3);
 const localAt = d => { const z = new Date(d - d.getTimezoneOffset() * 6e4); return z.toISOString().slice(0, 16); };
+// Messages programmés refusés à l'heure dite (discussion quittée, blocage, clé changée) : montrés une fois par ouverture de Break.
+const progSeen = new Set();
+async function progFails() {
+  const l = (await run(sb.from('scheduled_messages').select('id, conversation_id, sender_id, body, enc, ek, send_at').not('failed_at', 'is', null).order('send_at').limit(50)).catch(() => [])).filter(m => !progSeen.has(m.id));
+  if (!l.length || document.querySelector('dialog[open]')) return; await E2E.open(l); if (document.querySelector('dialog[open]')) return; l.forEach(m => progSeen.add(m.id)); PROG = l; progBox();
+}
+let PROG = [];
+function progBox() {
+  if (!PROG.length) return $('#sheet').close();
+  sheet(PROG.length > 1 ? 'Messages programmés non envoyés' : 'Message programmé non envoyé', PROG.map(m => { const c = conv(m.conversation_id);
+    return `<div class="ord"><b class="cut">${c ? esc(title(c)) : 'Discussion quittée'}</b><p class="s mut">Prévu le ${esc(new Date(m.send_at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }))}</p><p class="s">${m.locked ? 'Message chiffré, illisible sur cet appareil' : esc(m.body || '')}</p><div class="row">${c && !m.locked ? `<button class="b sm" data-a="progagain" data-v="${m.id}">Envoyer maintenant</button>` : ''}<button class="b sm alt" data-a="progdrop" data-v="${m.id}">Supprimer</button></div></div>`; }).join(''));
+}
 async function progList(c) {
-  const l = await run(sb.from('scheduled_messages').select('id, conversation_id, body, enc, ek, send_at').eq('conversation_id', c).order('send_at')).catch(() => []); await E2E.open(l);
+  const l = await run(sb.from('scheduled_messages').select('id, conversation_id, sender_id, body, enc, ek, send_at').eq('conversation_id', c).is('failed_at', null).order('send_at')).catch(() => []); await E2E.open(l);
   return l.length ? `<h3 class="sec">Déjà programmés</h3>${l.map(r => `<div class="opt">${I('clock')}<span class="grow"><b>${esc(new Date(r.send_at).toLocaleString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}</b><span class="s mut cut" style="display:block">${r.locked ? 'Message chiffré' : esc(r.body || '')}</span></span><button class="follow" data-a="progdel" data-v="${r.id}">Annuler</button></div>`).join('')}` : '';
 }
 Object.assign(A, {
@@ -2182,6 +2221,11 @@ Object.assign(A, {
     sheet('Programmer un message', `<form data-f="prog"><label>Message<textarea id="pgt" rows="3" maxlength="4000"></textarea></label><label>Envoyer le<input id="pga" type="datetime-local" value="${localAt(d)}" min="${localAt(new Date(Date.now() + 120e3))}" max="${localAt(new Date(Date.now() + 30 * 864e5))}"></label><button class="b">Programmer</button><p class="s mut">Chiffré dès maintenant sur cet appareil, il part à l’heure dite même si Break est fermé. Jusqu’à un mois à l’avance.</p></form><div id="pgl"></div>`);
     $('#pgt').focus(); const h = await progList(c); if ($('#pgl') && S.chat === c) $('#pgl').innerHTML = h;
   },
+  async progagain(id) {
+    const x = PROG.find(m => m.id === id); if (!x) return; const m = { id: crypto.randomUUID(), conversation_id: x.conversation_id, sender_id: S.me.id, reply_to: null, created_at: new Date().toISOString(), reactions: [], body: x.body }; if (S.msgs.has(m.conversation_id)) merge(m.conversation_id, [m]);
+    await deliver(m); if (m.failed) return; await run(sb.from('scheduled_messages').delete().eq('id', id)); PROG = PROG.filter(y => y.id !== id); toast(m.queued ? 'Le message partira au retour du réseau' : 'Message envoyé'); progBox();
+  },
+  async progdrop(id) { await run(sb.from('scheduled_messages').delete().eq('id', id)); PROG = PROG.filter(y => y.id !== id); progBox(); },
   async progdel(id) { await run(sb.from('scheduled_messages').delete().eq('id', id)); toast('Message programmé annulé'); const h = await progList(S.chat); if ($('#pgl')) $('#pgl').innerHTML = h; },
   ttl() { const c = conv(S.chat), now = GX.ttl.get(S.chat) || null;
     sheet('Messages éphémères', `<p class="mut">Les nouveaux messages disparaissent pour tout le monde après la durée choisie. Les messages déjà envoyés ne changent pas.${c.kind === 'group' ? ' Seuls les administrateurs règlent la durée.' : ''}</p>${EPH.map(([t, n]) => `<button class="it" data-a="ttlset" data-v="${t ?? ''}" aria-pressed="${t === now}"><span class="grow"><b>${n}</b></span>${t === now ? I('check') : ''}</button>`).join('')}`); },

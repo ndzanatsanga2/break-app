@@ -554,9 +554,10 @@ update public.products set active = true;
 select set_config('test.uid', :F, false); select public.place_order('91000000-0000-4000-8000-000000000001', 1, '+22501020304', 'Abidjan') as ord3 \gset
 select pg_temp.refuse(format('select public.hide_order(%L)', :'ord3'), 'retirer une commande en cours');
 select set_config('test.uid', :E, false);
-select pg_temp.refuse(format('delete from public.shops where id = %L', :'shop'), 'fermer la boutique avec une commande en cours');
-select public.set_order_status(:'ord3', 'refused'); delete from public.shops where id = :'shop';
-select pg_temp.ok((select count(*) = 0 from public.shops where owner_id = :E), 'boutique fermée');
+select pg_temp.refuse('select public.close_shop()', 'fermer la boutique avec une commande en cours');
+select public.set_order_status(:'ord3', 'refused'); select pg_temp.refuse(format('delete from public.shops where id = %L', :'shop'), 'effacer la boutique et ses avis'); select public.close_shop();
+reset role; select pg_temp.ok((select status = 'closed' from public.shops where owner_id = :E) and not exists (select 1 from public.products where shop_id = :'shop') and exists (select 1 from public.orders where shop_id = :'shop'), 'boutique fermée : articles retirés, commandes gardées');
+set role authenticated;
 -- Compte
 select set_config('test.uid', :H8, false);
 select pg_temp.refuse('select public.delete_account(''oui'')', 'supprimer son compte sans confirmer');
@@ -768,3 +769,71 @@ select public.delete_account('SUPPRIMER'); reset role;
 select pg_temp.ok((select count(*) = 2 and count(*) filter (where role = 'admin') = 1 from public.members where conversation_id = :'tg'), 'administrateur supprimé : un membre prend la suite');
 set role authenticated; select set_config('test.uid', :T2, false); select public.delete_account('SUPPRIMER'); select set_config('test.uid', :T3, false); select public.delete_account('SUPPRIMER'); reset role;
 select pg_temp.ok(not exists (select 1 from public.conversations where id = :'tg'), 'dernier compte supprimé : le groupe disparaît');
+
+-- ---------- Fin de l'audit ----------
+\set U1 '''c1100000-0000-4000-8000-000000000001'''
+\set U2 '''c1200000-0000-4000-8000-000000000002'''
+\set U3 '''c1300000-0000-4000-8000-000000000003'''
+reset role; insert into auth.users (id, raw_user_meta_data) values (:U1, '{"full_name":"Ulla"}'), (:U2, '{"full_name":"Uma"}'), (:U3, '{"full_name":"Ugo"}'); delete from storage.objects;
+-- Stockage
+set role authenticated; select set_config('test.uid', :U1, false);
+insert into storage.objects (bucket_id, name) values ('moments', :U1 || '/c2000000-0000-4000-8000-000000000001/c3000000-0000-4000-8000-000000000001.jpg'); select public.storage_check();
+reset role; update storage.objects set metadata = '{"size": 209715201}'; set role authenticated;
+select pg_temp.refuse(format('insert into storage.objects (bucket_id, name) values (''moments'', %L)', :U1 || '/c2000000-0000-4000-8000-000000000001/c3000000-0000-4000-8000-000000000002.jpg'), 'plus de 200 Mo par jour');
+select pg_temp.refuse('select public.storage_check()', 'l’application sait que la limite du jour est atteinte');
+select set_config('test.uid', :U2, false); insert into storage.objects (bucket_id, name) values ('moments', :U2 || '/c2000000-0000-4000-8000-000000000002/c3000000-0000-4000-8000-000000000003.jpg');
+reset role; select pg_temp.ok((select count(*) = 2 from storage.objects), 'la limite de l’un ne bloque pas l’autre');
+update storage.objects set metadata = '{"size": 500000000}', created_at = now() - interval '2 days'; set role authenticated;
+select pg_temp.refuse(format('insert into storage.objects (bucket_id, name) values (''moments'', %L)', :U2 || '/c2000000-0000-4000-8000-000000000002/c3000000-0000-4000-8000-000000000004.jpg'), 'stockage plein');
+select pg_temp.refuse('select public.stale_moments()', 'un membre lance le ménage des moments');
+reset role; insert into public.moments (id, user_id, photos) values ('c2000000-0000-4000-8000-000000000001', :U1, array[:U1 || '/c2000000-0000-4000-8000-000000000001/c3000000-0000-4000-8000-000000000001.jpg']);
+insert into storage.objects (bucket_id, name) values ('moments', :U2 || '/c2000000-0000-4000-8000-000000000002/c3000000-0000-4000-8000-000000000005.jpg');
+select pg_temp.ok((select array_agg(f) = array[:U2 || '/c2000000-0000-4000-8000-000000000002/c3000000-0000-4000-8000-000000000003.jpg'] from public.stale_moments() f), 'ménage : seulement les fichiers anciens qu’aucun moment n’utilise');
+delete from storage.objects;
+-- Boutique : U1 vend, U2 achète
+insert into public.shops (owner_id, name, status) values (:U1, 'Chez Ulla', 'yes') returning id as us \gset
+insert into public.products (id, shop_id, title, price, photos) values ('c4000000-0000-4000-8000-000000000001', :'us', 'Panier', 1000, array[:P || :'us' || '/c4000000-0000-4000-8000-0000000000aa.jpg']);
+set role authenticated; select set_config('test.uid', :U2, false);
+select public.place_order('c4000000-0000-4000-8000-000000000001', 1, '+22501020304', 'Cocody') as o1 \gset
+select public.place_order('c4000000-0000-4000-8000-000000000001', 1, '+22501020304', 'Cocody') as o2 \gset
+select public.place_order('c4000000-0000-4000-8000-000000000001', 1, '+22501020304', 'Cocody') as o3 \gset
+select pg_temp.refuse(format('select public.set_order_status(%L, ''delivered'')', :'o1'), 'confirmer la réception d’une commande pas encore acceptée');
+select set_config('test.uid', :U1, false); select public.set_order_status(x::uuid, 'accepted') from unnest(array[:'o1', :'o2']) x; select public.set_order_status(:'o3', 'refused');
+select set_config('test.uid', :U3, false); select pg_temp.refuse(format('select public.set_order_status(%L, ''delivered'')', :'o1'), 'un autre membre confirme la réception');
+select set_config('test.uid', :U2, false); select public.set_order_status(:'o1', 'delivered'); select public.review_order(:'o1', 5);
+select pg_temp.ok((select status = 'delivered' from public.orders where id = :'o1'), 'le client confirme la réception et donne son avis');
+select pg_temp.refuse(format('select public.review_order(%L, 1)', :'o2'), 'avis sur une commande acceptée à l’instant');
+select pg_temp.refuse(format('select public.review_order(%L, 1)', :'o3'), 'avis sur une commande refusée d’emblée');
+reset role; update public.orders set accepted_at = now() - interval '8 days' where id = :'o2'; set role authenticated; select public.review_order(:'o2', 1, 'Jamais reçue');
+select pg_temp.ok((select count(*) = 2 from public.reviews where shop_id = :'us'), 'commande sans suite depuis une semaine : avis possible');
+select set_config('test.uid', :U1, false); select public.set_order_status(:'o2', 'refused'); select public.close_shop();
+select pg_temp.refuse('insert into public.products (shop_id, title, price, photos) select id, ''Panier'', 1, array[''x''] from public.shops where owner_id = auth.uid()', 'vendre dans une boutique fermée');
+select pg_temp.ok(public.ask_shop('Chez Ulla 2', null, 'Paniers tressés à la main', 5, 'Abidjan', '+22501020304') = :'us'::uuid, 'rouvrir reprend la même boutique');
+select public.close_shop(); select pg_temp.ok((select status = 'closed' from public.shops where id = :'us'), 'demande retirée : la boutique reste fermée, avec ses avis');
+reset role; update public.shops set status = 'yes' where id = :'us'; set role authenticated; select set_config('test.uid', :U3, false);
+select pg_temp.ok((select reviews = 2 and stars = 3 from public.shop_ratings(array[:'us']::uuid[])), 'les avis reviennent à la réouverture');
+select pg_temp.refuse('select public.close_shop()', 'fermer une boutique qu’on n’a pas');
+-- Compte officiel
+select public.create_channel('Mairie', 'Annonces') as um \gset
+reset role; update public.channels set official = 'yes' where id = :'um'; set role authenticated;
+update public.channels set name = 'Mairie', description = 'Annonces' where id = :'um'; select pg_temp.ok((select official = 'yes' from public.channel_list('', :'um') where id = :'um'), 'enregistrer sans rien changer garde le badge');
+update public.channels set description = 'Gagnez de l’argent' where id = :'um'; select pg_temp.ok((select official = 'pending' from public.channel_list('', :'um') where id = :'um'), 'nouvelle description : repasse en examen');
+reset role; update public.channels set official = 'yes' where id = :'um'; update public.channels set avatar_url = :P || :'um' || '/c4000000-0000-4000-8000-0000000000ab.jpg' where id = :'um';
+select pg_temp.ok((select official = 'pending' from public.channels where id = :'um'), 'nouvelle photo : repasse en examen');
+-- Message programmé refusé
+set role authenticated; select set_config('test.uid', :U1, false); select public.start_direct(:U2) as uc \gset
+insert into public.messages (conversation_id, sender_id, body) values (:'uc', :U1, 'Bonjour');
+insert into public.scheduled_messages (id, conversation_id, sender_id, body, send_at) values ('c5000000-0000-4000-8000-000000000001', :'uc', :U1, 'À demain', now() + interval '1 hour');
+select pg_temp.refuse('update public.scheduled_messages set failed_at = now()', 'déclarer soi-même un échec');
+reset role; insert into public.blocks (blocker_id, blocked_id) values (:U2, :U1); update public.scheduled_messages set send_at = now() - interval '1 second'; delete from realtime.messages; select private.tick_messages(); select private.tick_messages();
+select pg_temp.ok((select failed_at is not null and body = 'À demain' from public.scheduled_messages where id = 'c5000000-0000-4000-8000-000000000001') and (select count(*) = 1 from realtime.messages where event = 'programme' and topic = 'user:' || :U1), 'message programmé refusé : gardé, auteur prévenu une seule fois');
+insert into public.push_subs (user_id, endpoint, p256dh, auth) values (:U1, 'https://fcm.googleapis.com/u1', repeat('x', 87), repeat('y', 22));
+select pg_temp.ok((select title = 'Message programmé non envoyé' from public.order_targets('c5000000-0000-4000-8000-000000000001')), 'et prévenu par notification');
+delete from public.blocks where blocked_id = :U1; update public.scheduled_messages set failed_at = now() - interval '31 days'; select private.tick_messages();
+select pg_temp.ok(not exists (select 1 from public.scheduled_messages where sender_id = :U1), 'effacé après trente jours');
+-- Une seule discussion
+set role authenticated; select set_config('test.uid', :U2, false);
+select pg_temp.ok((select count(*) = 1 and bool_and(a = b) from public.my_conversation(:'uc') a join public.my_conversations() b on b.id = a.id), 'une discussion relue seule est identique à la liste');
+reset role; delete from realtime.messages; set role authenticated; select public.mark_read(:'uc'); reset role;
+select pg_temp.ok((select count(*) = 2 and bool_and(payload ->> 'read' = :U2 and payload ->> 'at' is not null) from realtime.messages where event = 'members'), 'une lecture dit qui a lu, sans tout recharger');
+set role authenticated; select set_config('test.uid', :U3, false); select pg_temp.ok((select count(*) = 0 from public.my_conversation(:'uc')), 'une discussion étrangère ne se lit pas');

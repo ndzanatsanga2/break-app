@@ -55,6 +55,9 @@ async function sweep() {
   const done: string[] = [];
   for (const p of (data ?? []) as string[]) if (PATH.test(p)) try { await erase(p); done.push(p); } catch (e) { console.error('menage', (e as Error).message); }
   if (done.length) { const { error } = await db.rpc('files_removed', { p_paths: done }); if (error) throw error; }
+  // Moments : fichiers restés dans Supabase Storage sans moment qui les utilise.
+  const { data: old, error: no } = await db.rpc('stale_moments'); if (no) throw no;
+  if (old?.length) { const { error } = await db.storage.from('moments').remove(old as string[]); if (error) throw error; }
   return json({ ok: true });
 }
 
