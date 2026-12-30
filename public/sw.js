@@ -1,9 +1,9 @@
 // L'application s'ouvre depuis le téléphone, sans attendre le réseau ; la nouvelle version s'installe en arrière-plan.
 // VERSION est l'empreinte des fichiers : lancer tools/version.sh avant chaque mise en ligne.
-const VERSION = 'f7e68e5c2d19';
+const VERSION = 'f54444cc9baa';
 importScripts('/cle.js?' + VERSION);
 const CACHE = 'break-app-' + VERSION, EXTRA = 'break-extra';
-const FILES = {"/": "dacb4596b2c29f74", "/boot.js": "ef64a03734c56abc", "/themes.css": "70f90e679bc32600", "/themes.js": "dfbfac3011b42c54", "/cle.js": "5219ffeed911877d", "/style.css": "71dd94af1a2bf94f", "/icons.js": "d24316afa9c899b4", "/config.js": "82686d02f76a414f", "/app.js": "71fbdfce69f04025", "/emoji.json": "2e61cab76784a840", "/vendor/supabase-2.121.0.js": "4ec3b7e87b1e41c3", "/manifest.webmanifest": "c2d2a40553623f6f", "/icons/icon.svg": "65f2f261258ade76", "/icons/bulle.svg": "03b0b6ad7adbdb8e", "/icons/filigrane.svg": "dc282b9959401642", "/icons/icon-192.png": "83b3cb5910593220", "/icons/badge-96.png": "33cb36900e4ce2ce", "/img/accueil-m.webp": "ec74e41b1a5f4eff"}; // empreinte de chaque fichier nécessaire à l'ouverture
+const FILES = {"/": "dacb4596b2c29f74", "/boot.js": "ef64a03734c56abc", "/themes.css": "70f90e679bc32600", "/themes.js": "dfbfac3011b42c54", "/cle.js": "5219ffeed911877d", "/style.css": "1ce87fc010a70303", "/icons.js": "d24316afa9c899b4", "/config.js": "82686d02f76a414f", "/app.js": "0800d6a1f5bc8d4c", "/emoji.json": "2e61cab76784a840", "/vendor/supabase-2.121.0.js": "4ec3b7e87b1e41c3", "/manifest.webmanifest": "c2d2a40553623f6f", "/icons/icon.svg": "65f2f261258ade76", "/icons/bulle.svg": "03b0b6ad7adbdb8e", "/icons/filigrane.svg": "dc282b9959401642", "/icons/icon-192.png": "83b3cb5910593220", "/icons/badge-96.png": "33cb36900e4ce2ce", "/img/accueil-m.webp": "ec74e41b1a5f4eff"}; // empreinte de chaque fichier nécessaire à l'ouverture
 const SHELL = Object.keys(FILES);
 self.addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(CACHE); // tout ou rien : jamais un mélange de deux versions

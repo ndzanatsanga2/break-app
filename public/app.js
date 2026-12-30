@@ -228,7 +228,7 @@ async function listen() {
     .on('broadcast', { event: 'call' }, () => loadCalls())
     .on('broadcast', { event: 'status' }, () => loadSts())
     .on('broadcast', { event: 'moment' }, () => S.tab === 'moments' && loadMoms())
-    .on('broadcast', { event: 'order' }, () => SHOP_TABS.includes(S.tab) && loadShop())
+    .on('broadcast', { event: 'order' }, () => SHOP_TABS.includes(S.tab) ? loadShop() : loadMine().then(() => S.tab === 'settings' && list()))
     .on('broadcast', { event: 'channel' }, ({ payload }) => { loadChans(); if (S.chan === payload.channel_id) loadPosts(S.chan); })
     .subscribe(s => { if (s === 'SUBSCRIBED') catchUp(); });
 }
@@ -255,8 +255,8 @@ function draw() { rail(); list(); pane(); }
 function rail() {
   const nb = { chats: S.convs.filter(c => c.unread > 0 && !c.muted).length, status: groups().filter(g => g.items.some(x => !x.seen)).length + (S.chans || []).filter(c => c.unread > 0).length };
   const u = nb.chats; navigator.setAppBadge?.(u)?.catch(() => {}); document.title = u ? `(${u}) Break` : 'Break';
-  $('#rail').innerHTML = `<div class="logo">${logo()}</div>` + TABS.map(([k, i, l]) => `<button data-a="tab" data-v="${k}" title="${l}" ${S.tab === k || (k === 'status' && ['channels', 'moments', 'officials'].includes(S.tab)) || (k === 'shop' && SHOP_TABS.includes(S.tab)) ? 'aria-current="page"' : ''}>${I(i)}<span>${l}</span>${nb[k] ? `<span class="n" aria-label="${nb[k]} à voir">${nb[k]}</span>` : ''}</button>`).join('') +
-    `<button class="me" data-a="tab" data-v="settings" title="Profil" ${S.tab === 'settings' ? 'aria-current="page"' : ''}>${av(S.me.name, S.me.avatar_url, S.me.id, 'mini')}<span>Profil</span></button>`;
+  $('#rail').innerHTML = `<div class="logo">${logo()}</div>` + TABS.map(([k, i, l]) => `<button data-a="tab" data-v="${k}" title="${l}" ${S.tab === k || (k === 'status' && ['channels', 'moments', 'officials'].includes(S.tab)) || (k === 'shop' && S.tab === 'orders') ? 'aria-current="page"' : ''}>${I(i)}<span>${l}</span>${nb[k] ? `<span class="n" aria-label="${nb[k]} à voir">${nb[k]}</span>` : ''}</button>`).join('') +
+    `<button class="me" data-a="tab" data-v="settings" title="Profil" ${['settings', 'myshop'].includes(S.tab) ? 'aria-current="page"' : ''}>${av(S.me.name, S.me.avatar_url, S.me.id, 'mini')}<span>Profil</span></button>`;
 }
 function list() {
   const h = (t, b = '') => `<div class="head"><h2>${t}</h2>${b}</div><p class="net" role="status" ${down ? '' : 'hidden'}>Hors connexion. Vos messages partiront au retour du réseau.</p>`;
@@ -264,7 +264,7 @@ function list() {
   if (S.tab === 'settings') return void ($('#list').innerHTML = h('Profil') + `<div class="body"><button class="it" data-a="edit">${av(S.me.name, S.me.avatar_url, S.me.id, 'av xl')}<span class="grow"><b class="cut" style="display:block;font-size:20px">${esc(S.me.name)}</b><span class="sub">@${esc(S.me.handle)}</span>${S.me.about ? `<span class="s" style="display:block">${esc(S.me.about)}</span>` : ''}</span>${I('chevron-right')}</button>
     ${[[['palette', 'look', 'Apparence', THEMES.find(t => t[0] === (mem.get('theme') || 'majorelle'))?.[1] || ''], [pushed() ? 'bell' : 'bell-off', 'notif', 'Notifications', pushed() ? 'Activées sur cet appareil' : 'Désactivées sur cet appareil'], ['lock', 'verrou', 'Verrouiller Break', LOCK.cfg() ? (LOCK.cfg().bio ? 'Activé, avec empreinte ou visage' : 'Activé') : 'Code, mot de passe, empreinte ou visage'], ['gauge', 'eco', 'Économie de données', ECO[ecoMode()] + (eco() ? ' · active' : '')]],
       [['users', 'myprof', 'Mon profil public', 'Abonnés, abonnements et moments'], ['smartphone', 'devices', 'Mes appareils', 'Clés de chiffrement'], ['book-user', 'contacts', 'Mes contacts', 'Téléphone et Google'], ['user-plus', 'copy', 'Copier mon lien d’invitation', 'À envoyer à vos proches'], ['qr-code', 'myqr', 'Mon code QR', 'À faire scanner, ou scanner un code'], ['ban', 'blocked', 'Personnes bloquées', S.blocks.length ? S.blocks.length + (S.blocks.length > 1 ? ' personnes' : ' personne') : 'Aucune']],
-      [...(S.set.moderator ? [['shield', 'moderation', 'Modération', S.set.open_reports > 0 ? S.set.open_reports + ' à examiner' : 'Rien à examiner']] : []), ['smartphone', 'install', 'Installer Break', 'Sur téléphone, tablette et ordinateur'], ['info', 'about', 'À propos', 'Confidentialité et crédits photo']]].map(g => `<div class="box">${g.map(([i, a, t, d]) => `<button class="it" data-a="${a}"><span class="ib">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub"><span class="cut">${d}</span></span></span></button>`).join('')}</div>`).join('')}
+      [['package', 'trade', trader() ? 'Espace commerçant' : 'Devenir commerçant', trader() ? SH.mine.name : SH.mine?.status === 'pending' ? 'Demande en cours d’examen' : SH.mine ? 'Demande refusée' : 'Vendre vos articles sur Break']], [...(S.set.moderator ? [['shield', 'moderation', 'Modération', S.set.open_reports > 0 ? S.set.open_reports + ' à examiner' : 'Rien à examiner']] : []), ['smartphone', 'install', 'Installer Break', 'Sur téléphone, tablette et ordinateur'], ['info', 'about', 'À propos', 'Confidentialité et crédits photo']]].map(g => `<div class="box">${g.map(([i, a, t, d]) => `<button class="it" data-a="${a}"><span class="ib">${I(i)}</span><span class="grow"><b>${t}</b><span class="sub"><span class="cut">${esc(d)}</span></span></span></button>`).join('')}</div>`).join('')}
     <div class="box"><button class="it miss" data-a="logout"><span class="ib">${I('log-out')}</span><b>Se déconnecter</b></button><button class="it miss" data-a="delacct"><span class="ib">${I('trash-2')}</span><b>Supprimer mon compte</b></button></div></div>`);
   const seg = `<div class="seg act2" role="group" aria-label="Actus">${[['status', 'Statuts'], ['moments', 'Moments'], ['channels', 'Canaux'], ['officials', 'Officiels']].map(([k, n]) => `<button data-a="tab" data-v="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('')}</div>`;
   if (S.tab === 'status') return void ($('#list').innerHTML = h('Actus', ib('type', 'newstory', 'Statut texte') + ib('camera', 'storyfile', 'Photo ou vidéo')) + seg + `<div class="body">${stsHTML()}</div>`);
@@ -272,7 +272,9 @@ function list() {
   if (S.tab === 'moments') return void ($('#list').innerHTML = h('Actus', ib('plus', 'mnew', 'Publier un moment')) + seg + `<div class="chips">${[['all', 'Pour vous'], ['subs', 'Abonnements']].map(([k, l]) => `<button data-a="mscope" data-v="${k}" aria-pressed="${MO.scope === k}">${l}</button>`).join('')}</div>` + momHTML(), momWatch());
   if (S.tab === 'channels') { $('#list').innerHTML = h('Actus', ib('plus', 'newchan', 'Créer un canal')) + seg + `<div class="find">${I('search')}<input id="cq" type="search" placeholder="Chercher un canal" aria-label="Chercher un canal" value="${esc(S.cq)}"></div><div class="body" id="crows"></div>`; return crows(); }
   if (S.tab === 'around') { $('#list').innerHTML = h('Autour', ib('map', 'armap', 'Voir la carte').replace('"ib"', '"ib only-m"') + ib('calendar-plus', 'evnew', 'Proposer un événement')) + '<div class="body" id="arw"></div>'; return aroundList(); }
-  if (SHOP_TABS.includes(S.tab)) return void ($('#list').innerHTML = h('Boutique', S.tab === 'myshop' && SH.mine ? ib('plus', 'pnew', 'Nouvel article') : '') + `<div class="seg act2" role="group" aria-label="Boutique">${[['shop', 'Fil'], ['orders', 'Mes commandes'], ['myshop', 'Ma boutique']].map(([k, n]) => `<button data-a="tab" data-v="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('')}</div><div class="body" id="shw">${S.tab === 'shop' ? shopTools() : ''}${S.tab === 'shop' && SH.only ? '<div class="ord"><div class="row"><span class="grow s">Articles d’une seule boutique</span><button class="b sm alt" data-a="shopall">Tout le fil</button></div></div>' : ''}${shopHTML()}</div>`);
+  if (S.tab === 'myshop') return void ($('#list').innerHTML = h(trader() ? 'Espace commerçant' : 'Devenir commerçant', trader() && SH.sec === 'items' ? ib('plus', 'pnew', 'Nouvel article') : '').replace('<h2>', ib('arrow-left', 'tradeout', 'Quitter l’espace commerçant') + '<h2 class="grow">')
+    + (trader() ? `<div class="seg act2" role="group" aria-label="Espace commerçant">${[['inbox', 'Commandes'], ['items', 'Articles'], ['shop', 'Ma boutique']].map(([k, n]) => `<button data-a="shsec" data-v="${k}" aria-pressed="${SH.sec === k}">${n}</button>`).join('')}</div>` : '') + `<div class="body" id="shw">${tradeHTML()}</div>`);
+  if (SHOP_TABS.includes(S.tab)) return void ($('#list').innerHTML = h('Boutique', trader() ? ib('package', 'trade', 'Espace commerçant') : '') + `<div class="seg act2" role="group" aria-label="Boutique">${[['shop', 'Fil'], ['orders', 'Mes commandes']].map(([k, n]) => `<button data-a="tab" data-v="${k}" aria-pressed="${S.tab === k}">${n}</button>`).join('')}</div><div class="body" id="shw">${S.tab === 'shop' ? shopTools() : ''}${S.tab === 'shop' && SH.only ? '<div class="ord"><div class="row"><span class="grow s">Articles d’une seule boutique</span><button class="b sm alt" data-a="shopall">Tout le fil</button></div></div>' : ''}${shopHTML()}</div>`);
   $('#list').innerHTML = h('Appels', ib('trash-2', 'callsclear', 'Effacer l’historique') + ib('plus', 'newcall', 'Nouvel appel')) + '<div class="body" id="clog"></div>'; callRows();
 }
 const deleted = 'Message supprimé';
@@ -820,11 +822,11 @@ function eco() { const m = ecoMode(), c = navigator.connection; return m === 'on
 /* ---------- Moi : réglages, blocages ---------- */
 async function loadMe() {
   const who = S.me?.id; if (!who) return;
-  try { const [set, blocks] = await Promise.all([run(sb.rpc('my_settings')), run(sb.rpc('my_blocks'))]); if (S.me?.id !== who) return; S.set = set[0] || {}; S.blocks = blocks; foot(); if (S.tab === 'settings') list(); } catch {}
+  try { const [set, blocks] = await Promise.all([run(sb.rpc('my_settings')), run(sb.rpc('my_blocks')), loadMine()]); if (S.me?.id !== who) return; S.set = set[0] || {}; S.blocks = blocks; foot(); if (S.tab === 'settings') list(); } catch {}
 }
 async function modSheet() {
-  const [l, ofl] = await Promise.all([run(sb.rpc('mod_reports')), run(sb.rpc('mod_officials'))]), kind = { user: 'Compte', message: 'Message', channel: 'Canal', post: 'Publication', status: 'Statut', pause: 'Réponse à la pause', event: 'Événement', moment: 'Moment', comment: 'Commentaire' };
-  sheet('Modération', ofcMod(ofl) + (l.map(r => `<div class="card" style="background:var(--soft)"><div><b>${kind[r.kind]} de ${esc(r.accused || 'compte supprimé')}</b> <span class="mut">${r.accused_handle ? '@' + esc(r.accused_handle) : ''}</span></div><p>${esc(REASONS.find(x => x[0] === r.reason)?.[1])}${r.details ? ' : ' + esc(r.details) : ''}</p>${r.excerpt ? `<div class="q" style="margin:0;background:var(--bg)">${esc(r.excerpt)}</div>` : ''}<p class="s mut">Signalé par ${esc(r.reporter || 'un ancien membre')}, ${ago(r.created_at).toLowerCase()}.${r.others > 0 ? ` ${r.others} autre${r.others > 1 ? 's' : ''} signalement${r.others > 1 ? 's' : ''} contre cette personne.` : ''}</p>
+  const [l, ofl, shl] = await Promise.all([run(sb.rpc('mod_reports')), run(sb.rpc('mod_officials')), run(sb.rpc('mod_shops'))]), kind = { user: 'Compte', message: 'Message', channel: 'Canal', post: 'Publication', status: 'Statut', pause: 'Réponse à la pause', event: 'Événement', moment: 'Moment', comment: 'Commentaire' };
+  sheet('Modération', shopMod(shl) + ofcMod(ofl) + (l.map(r => `<div class="card" style="background:var(--soft)"><div><b>${kind[r.kind]} de ${esc(r.accused || 'compte supprimé')}</b> <span class="mut">${r.accused_handle ? '@' + esc(r.accused_handle) : ''}</span></div><p>${esc(REASONS.find(x => x[0] === r.reason)?.[1])}${r.details ? ' : ' + esc(r.details) : ''}</p>${r.excerpt ? `<div class="q" style="margin:0;background:var(--bg)">${esc(r.excerpt)}</div>` : ''}<p class="s mut">Signalé par ${esc(r.reporter || 'un ancien membre')}, ${ago(r.created_at).toLowerCase()}.${r.others > 0 ? ` ${r.others} autre${r.others > 1 ? 's' : ''} signalement${r.others > 1 ? 's' : ''} contre cette personne.` : ''}</p>
     <div class="row" style="flex-wrap:wrap">${r.kind !== 'user' ? `<button class="follow" data-a="mod" data-v="${r.id}|supprimer">Supprimer</button>` : ''}${r.accused_id ? `<button class="follow on" style="background:var(--bg)" data-a="mod" data-v="${r.id}|${r.suspended ? 'retablir' : 'suspendre'}">${r.suspended ? 'Rétablir le compte' : 'Suspendre le compte'}</button>` : ''}<button class="follow on" style="background:var(--bg)" data-a="mod" data-v="${r.id}|classer">Classer sans suite</button></div></div>`).join('') || '<p class="mut">Aucun signalement à examiner.</p>'));
 }
 
@@ -1470,8 +1472,8 @@ const F = {
   send() { const v = $('#txt').value.trim(); if (!v) return; const m = { id: crypto.randomUUID(), conversation_id: S.chat, sender_id: S.me.id, body: v, reply_to: S.reply?.id || null, created_at: new Date().toISOString(), reactions: [] };
     $('#txt').value = ''; grow(); S.reply = null; replyBar(); lastTyped = 0; if (!S.msgs.has(S.chat)) S.msgs.set(S.chat, []); merge(S.chat, [m]); deliver(m); $('#txt').focus(); },
 };
-/* ---------- Boutique : fil d'articles, Mes commandes, Ma boutique. Pas de paiement en ligne ; le prix vient toujours de la base. ---------- */
-const SH = { cat: null, q: null, rate: new Map(), myrev: new Map(), feed: null, more: false, orders: null, mine: undefined, prods: null, inbox: null, fail: false, pics: [], gone: [], edit: null }, SHOP_TABS = ['shop', 'orders', 'myshop'];
+/* ---------- Boutique : fil d'articles et Mes commandes pour tous ; espace commerçant à part. Pas de paiement en ligne ; le prix vient toujours de la base. ---------- */
+const SH = { sec: 'inbox', q: null, rate: new Map(), myrev: new Map(), feed: null, more: false, orders: null, mine: undefined, prods: null, inbox: null, fail: false, pics: [], gone: [], edit: null }, SHOP_TABS = ['shop', 'orders', 'myshop'];
 const fcfa = n => Number(n).toLocaleString('fr-FR') + ' FCFA', OST = { pending: 'En attente', accepted: 'Acceptée', refused: 'Refusée', delivered: 'Livrée', cancelled: 'Annulée' };
 const FEED = 'id, title, details, price, photos, category, created_at, shop_id, shops(name, owner_id)', PAGE = 40;
 const picIn = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*', multiple: true, hidden: true }); document.body.append(picIn);
@@ -1482,7 +1484,7 @@ async function loadShop() {
     if (t === 'orders') { const [o, r] = await Promise.all([run(sb.from('orders').select('*, shops(name, owner_id)').eq('buyer_id', S.me.id).order('created_at', { ascending: false }).limit(100)), run(sb.from('reviews').select('order_id, stars, body').eq('buyer_id', S.me.id))]); SH.orders = o; SH.myrev = new Map(r.map(x => [x.order_id, x])); }
     if (t === 'myshop') {
       SH.mine = (await run(sb.from('shops').select('*').eq('owner_id', S.me.id).limit(1)))[0] || null;
-      if (SH.mine) [SH.prods, SH.inbox] = await Promise.all([run(sb.from('products').select('*').eq('shop_id', SH.mine.id).order('created_at', { ascending: false })), run(sb.from('orders').select('*').eq('shop_id', SH.mine.id).order('created_at', { ascending: false }).limit(100))]);
+      if (trader()) [SH.prods, SH.inbox] = await Promise.all([run(sb.from('products').select('*').eq('shop_id', SH.mine.id).order('created_at', { ascending: false })), run(sb.from('orders').select('*').eq('shop_id', SH.mine.id).order('created_at', { ascending: false }).limit(100))]);
     }
   } catch { SH.fail = true; }
   if (S.tab === t) { list(); pane(); }
@@ -1498,15 +1500,24 @@ function orow(x, seller) {
 function shopHTML() {
   const sk = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>', none = (i, t, d, b = '') => `<div class="empty"><span class="big-i">${I(i)}</span><h3>${t}</h3><p class="mut">${d}</p>${b}</div>`;
   if (SH.fail) return '<div class="empty"><p>Boutique indisponible.</p><button class="b sm" data-a="shload">Réessayer</button></div>';
-  if (S.tab === 'shop') return !SH.feed ? sk : SH.feed.length ? `<div class="pgrid">${SH.feed.map(pcard).join('')}</div>${SH.more ? '<button class="b sm alt more" data-a="shmore">Voir plus</button>' : ''}` : none('shopping-bag', 'Rien à vendre pour l’instant', 'Les articles publiés par les commerçants de Break apparaîtront ici.', '<button class="b sm" data-a="tab" data-v="myshop">Vendre un article</button>');
+  if (S.tab === 'shop') return !SH.feed ? sk : SH.feed.length ? `<div class="pgrid">${SH.feed.map(pcard).join('')}</div>${SH.more ? '<button class="b sm alt more" data-a="shmore">Voir plus</button>' : ''}` : none('shopping-bag', 'Rien à vendre pour l’instant', 'Les articles publiés par les commerçants de Break apparaîtront ici.', '');
   if (S.tab === 'orders') return !SH.orders ? sk : SH.orders.length ? SH.orders.map(x => orow(x, false)).join('') : none('package', 'Aucune commande', 'Touchez un article du fil pour le commander.');
+}
+/* Espace commerçant : une interface à part, ouverte seulement après accord de la modération. */
+const trader = () => SH.mine?.status === 'yes';
+async function loadMine() { const who = S.me?.id; try { const m = (await run(sb.from('shops').select('*').eq('owner_id', who).limit(1)))[0] || null; if (S.me?.id === who) SH.mine = m; } catch {} }
+function tradeHTML() {
+  const sk = '<div class="skel"></div><div class="skel"></div><div class="skel"></div>', none = (i, t, d, b = '') => `<div class="empty"><span class="big-i">${I(i)}</span><h3>${t}</h3><p class="mut">${d}</p>${b}</div>`;
+  if (SH.fail) return '<div class="empty"><p>Espace commerçant indisponible.</p><button class="b sm" data-a="shload">Réessayer</button></div>';
   if (SH.mine === undefined) return sk;
-  if (!SH.mine) return none('package', 'Vendez sur Break', 'Ouvrez votre boutique, publiez vos articles avec photo et prix, puis suivez vos commandes.', '<button class="b sm" data-a="shopedit">Ouvrir ma boutique</button>');
-  if (!SH.prods) return sk; const wait = SH.inbox.filter(x => x.status === 'pending' || x.status === 'accepted');
-  return `<button class="it" data-a="shopedit"><span class="ib">${I('shopping-bag')}</span><span class="grow"><b class="cut" style="display:block">${esc(SH.mine.name)}</b><span class="s mut">Modifier la boutique</span></span></button><button class="it" data-a="shopqr" data-v="${SH.mine.id}"><span class="ib">${I('qr-code')}</span><span class="grow"><b>Code QR de la boutique</b><span class="s mut">À afficher au comptoir ou sur vos affiches</span></span></button>
-    <h3 class="shsub">Commandes reçues${wait.length ? ' · ' + wait.length + ' à traiter' : ''}</h3>${SH.inbox.length ? SH.inbox.map(x => orow(x, true)).join('') : '<p class="s mut shsub">Aucune commande pour l’instant.</p>'}
-    <h3 class="shsub">Mes articles</h3>${SH.prods.map(p => `<button class="it" data-a="pedit" data-v="${p.id}"><img class="pt" src="${esc(p.photos[0])}" alt=""><span class="grow"><b class="cut" style="display:block">${esc(p.title)}</b><span class="s mut">${fcfa(p.price)}${p.active ? '' : ' · Retiré de la vente'}</span></span>${I('pencil')}</button>`).join('') || '<p class="s mut shsub">Aucun article.</p>'}
-    <button class="b sm more" data-a="pnew">Ajouter un article</button>`;
+  if (!SH.mine) return none('package', 'Réservé aux commerçants', 'Pour ceux qui vendent régulièrement et ont un vrai stock. Présentez votre activité : la modération de Break examine chaque demande.', '<button class="b sm" data-a="askshop">Faire une demande</button>');
+  if (SH.mine.status === 'pending') return none('package', 'Demande en cours d’examen', `La modération examine la demande de « ${esc(SH.mine.name)} ». Votre espace s’ouvrira ici dès qu’elle sera acceptée.`, '<button class="b sm alt" data-a="shopclose">Retirer ma demande</button>');
+  if (!trader()) return none('package', 'Demande refusée', 'La modération n’a pas accepté votre demande. Vous pouvez en refaire une en décrivant mieux votre activité.', '<button class="b sm" data-a="askshop">Refaire une demande</button>');
+  if (!SH.prods || !SH.inbox) return sk;
+  if (SH.sec === 'inbox') { const w = SH.inbox.filter(x => x.status === 'pending' || x.status === 'accepted'), d = SH.inbox.filter(x => !w.includes(x)); return !SH.inbox.length ? none('package', 'Aucune commande', 'Les commandes de vos clients arriveront ici.') : (w.length ? `<h3 class="shsub">${w.length} à traiter</h3>` + w.map(x => orow(x, true)).join('') : '') + (d.length ? '<h3 class="shsub">Terminées</h3>' + d.map(x => orow(x, true)).join('') : ''); }
+  if (SH.sec === 'items') return SH.prods.length ? SH.prods.map(p => `<button class="it" data-a="pedit" data-v="${p.id}"><img class="pt" src="${esc(p.photos[0])}" alt=""><span class="grow"><b class="cut" style="display:block">${esc(p.title)}</b><span class="s mut">${fcfa(p.price)}${p.active ? '' : ' · Retiré de la vente'}</span></span>${I('pencil')}</button>`).join('') + '<button class="b sm more" data-a="pnew">Ajouter un article</button>' : none('shopping-bag', 'Aucun article', 'Publiez vos articles avec photo et prix.', '<button class="b sm" data-a="pnew">Ajouter un article</button>');
+  const it = (i, act, t, d, v = '') => `<button class="it" data-a="${act}" data-v="${v}"><span class="ib">${I(i)}</span><span class="grow"><b class="cut" style="display:block">${t}</b><span class="s mut">${d}</span></span></button>`;
+  return it('pencil', 'shopedit', esc(SH.mine.name), 'Modifier le nom et la présentation') + it('shopping-bag', 'goshop', 'Voir ma vitrine', 'Comme la voient vos clients', SH.mine.id) + it('qr-code', 'shopqr', 'Code QR de la boutique', 'À afficher au comptoir ou sur vos affiches', SH.mine.id);
 }
 // Formulaire d'article : jusqu'à 5 photos, déposées tout de suite dans avatars/<boutique>/.
 function prodForm(p) {
@@ -1538,8 +1549,10 @@ Object.assign(A, {
       <label>Lieu de livraison<input id="opl" maxlength="200" placeholder="Quartier, rue, point de repère"></label><label>Message au vendeur<textarea id="ono" rows="2" maxlength="500" placeholder="Facultatif"></textarea></label>
       <button class="b">Commander</button><p class="s mut">Le paiement se règle directement avec le vendeur : Break ne prend aucun paiement.</p></form><button class="opt" data-a="direct" data-v="${p.shops.owner_id}">${I('message-circle')}<b>Écrire au vendeur</b></button>`}`);
   },
-  shopedit() { const s = SH.mine; sheet(s ? 'Ma boutique' : 'Ouvrir ma boutique', `<form data-f="shop"><label>Nom de la boutique<input id="sna" maxlength="60" value="${esc(s?.name || '')}" placeholder="Chez Awa"></label><label>Présentation<textarea id="sab" rows="3" maxlength="500" placeholder="Facultatif">${esc(s?.about || '')}</textarea></label><button class="b">${s ? 'Enregistrer' : 'Ouvrir'}</button><p class="s mut">Toute personne inscrite sur Break verra vos articles.</p></form>${s ? `<button class="opt miss" data-a="shopclose">${I('trash-2')}<b>Fermer ma boutique</b></button>` : ''}`); },
-  pnew() { if (!SH.mine) return A.shopedit(); SH.edit = null; SH.pics = []; SH.gone = []; prodForm(); },
+  trade() { A.tab('myshop'); }, tradeout() { A.tab('shop'); }, shsec(k) { SH.sec = k; list(); },
+  askshop() { const s = SH.mine; sheet('Demande de commerçant', `<form data-f="askshop"><label>Nom de la boutique<input id="sna" maxlength="60" value="${esc(s?.name || '')}" placeholder="Chez Awa"></label><label>Présentation pour vos clients<textarea id="sab" rows="2" maxlength="500" placeholder="Facultatif">${esc(s?.about || '')}</textarea></label><label>Que vendez-vous, et depuis quand ?<textarea id="sgo" rows="3" maxlength="500" placeholder="Pagnes et tissus, au marché depuis 3 ans"></textarea></label><label>Combien d’articles avez-vous à vendre ?<input id="sit" type="number" inputmode="numeric" min="1" max="100000"></label><label>Ville et quartier<input id="sci" maxlength="80"></label><label>Téléphone<input id="ste" type="tel" autocomplete="tel" maxlength="20"></label><button class="b">Envoyer la demande</button><p class="s mut">La ville, le téléphone et la description de votre activité ne sont lus que par la modération, puis effacés après sa décision.</p></form>`); },
+  shopedit() { const s = SH.mine; if (!trader()) return A.trade(); sheet('Ma boutique', `<form data-f="shop"><label>Nom de la boutique<input id="sna" maxlength="60" value="${esc(s.name)}"></label><label>Présentation<textarea id="sab" rows="3" maxlength="500" placeholder="Facultatif">${esc(s.about || '')}</textarea></label><button class="b">Enregistrer</button></form><button class="opt miss" data-a="shopclose">${I('trash-2')}<b>Fermer ma boutique</b></button>`); },
+  pnew() { if (!trader()) return A.trade(); SH.edit = null; SH.pics = []; SH.gone = []; prodForm(); },
   pedit(id) { const p = SH.prods?.find(x => x.id === id); if (!p) return; SH.edit = p; SH.pics = [...p.photos]; SH.gone = []; prodForm(p); },
   ppic() { picIn.value = ''; picIn.click(); },
   pdrop(i) { const [u] = SH.pics.splice(+i, 1); if (u) SH.gone.push(u); pthumbs(); },
@@ -1550,8 +1563,16 @@ Object.assign(A, {
 Object.assign(F, {
   async shop() {
     const name = $('#sna').value.trim(), about = $('#sab').value.trim() || null; if (name.length < 2) { toast('Donnez un nom à la boutique'); return $('#sna').focus(); }
-    SH.mine = await run(SH.mine ? sb.from('shops').update({ name, about }).eq('id', SH.mine.id).select().single() : sb.from('shops').insert({ owner_id: S.me.id, name, about }).select().single());
+    SH.mine = await run(sb.from('shops').update({ name, about }).eq('id', SH.mine.id).select().single());
     $('#sheet').close(); toast('Boutique enregistrée'); loadShop();
+  },
+  async askshop() {
+    const v = i => $('#' + i).value.trim(), no = (m, i) => { toast(m); $('#' + i).focus(); }, items = +v('sit'), tel = v('ste').replace(/[^\d+]/g, '').replace(/^00/, '+');
+    if (v('sna').length < 2) return no('Donnez un nom à la boutique', 'sna'); if (v('sgo').length < 10) return no('Décrivez ce que vous vendez', 'sgo');
+    if (!Number.isInteger(items) || items < 1 || items > 1e5) return no('Indiquez le nombre d’articles', 'sit'); if (v('sci').length < 2) return no('Indiquez votre ville', 'sci');
+    if (!/^\+?\d{8,15}$/.test(tel)) return no('Indiquez un numéro de téléphone valide', 'ste');
+    await run(sb.rpc('ask_shop', { p_name: v('sna'), p_about: v('sab') || null, p_goods: v('sgo'), p_items: items, p_city: v('sci'), p_phone: tel }));
+    $('#sheet').close(); toast('Demande envoyée à la modération'); loadShop();
   },
   async product() {
     const title = $('#pti').value.trim(), price = +$('#ppr').value, details = $('#pde').value.trim() || null, p = SH.edit;
@@ -1775,15 +1796,17 @@ Object.assign(A, {
   async askofc() { await run(sb.rpc('ask_official', { p_channel: S.chan })); $('#sheet').close(); toast('Demande envoyée à la modération'); await loadChans(); },
   async chanshop() {
     const c = chanOf(S.chan); if (c.shop_id) { await run(sb.from('channels').update({ shop_id: null }).eq('id', c.id)); toast('Boutique déliée'); } else {
-      const s = (await run(sb.from('shops').select('id').eq('owner_id', S.me.id).limit(1)))[0]; if (!s) return toast('Ouvrez d’abord votre boutique dans Boutique, Ma boutique');
+      const s = (await run(sb.from('shops').select('id').eq('owner_id', S.me.id).eq('status', 'yes').limit(1)))[0]; if (!s) return toast('Devenez d’abord commerçant, depuis votre profil');
       await run(sb.from('channels').update({ shop_id: s.id }).eq('id', c.id)); toast('Boutique liée au canal'); }
     $('#sheet').close(); await loadChans();
   },
   shopof(id) { $('#sheet').close(); SH.only = id; SH.feed = null; A.tab('shop'); },
   shopall() { SH.only = null; SH.feed = null; loadShop(); list(); },
+  async shopmod(v) { const [id, ok] = v.split('|'); await run(sb.rpc('mod_shop', { p_shop: id, p_ok: ok === '1' })); toast(ok === '1' ? 'Commerçant accepté' : 'Demande refusée'); modSheet(); },
   async ofcmod(v) { const [id, ok] = v.split('|'); await run(sb.rpc('mod_official', { p_channel: id, p_ok: ok === '1' })); toast(ok === '1' ? 'Compte officiel accordé' : 'Demande refusée'); modSheet(); },
 });
 function athumb() { const o = $('#ath'); if (o) o.innerHTML = OF.cover ? `<span><img src="${esc(OF.cover)}" alt="">${ib('x', 'adrop', 'Retirer la couverture')}</span>` : `<button type="button" class="add" data-a="apic" aria-label="Ajouter une couverture">${I('camera')}<span class="s">Couverture</span></button>`; }
+const shopMod = l => l.length ? `<h3 class="sec">Demandes de commerçant</h3>` + l.map(s => `<div class="card" style="background:var(--soft)"><b>${esc(s.name)}</b><p class="s">${esc(s.goods)}</p><p class="s">${nf(s.items)} article(s) · ${esc(s.city)} · <a href="tel:${esc(s.phone)}">${esc(s.phone)}</a></p>${s.about ? `<p class="s mut">${esc(s.about)}</p>` : ''}<p class="s mut">Par ${esc(s.owner)} @${esc(s.owner_handle)}, membre depuis le ${new Date(s.member_since).toLocaleDateString('fr-FR')}</p><div class="row"><button class="follow" data-a="shopmod" data-v="${s.id}|1">Accepter</button><button class="follow on" style="background:var(--bg)" data-a="shopmod" data-v="${s.id}|0">Refuser</button></div></div>`).join('') + '<h3 class="sec">Autres demandes et signalements</h3>' : '';
 const ofcMod = l => l.length ? `<h3 class="sec">Demandes de compte officiel</h3>` + l.map(c => `<div class="card" style="background:var(--soft)"><div class="row">${av(c.name, c.avatar_url, c.id, 'mini')}<b class="grow">${esc(c.name)}</b></div><p class="s">${c.description ? esc(c.description) + '<br>' : ''}Par ${esc(c.owner)} @${esc(c.owner_handle)} · ${nf(c.followers)} abonné(s)</p><p class="s mut">Vérifiez qu’il s’agit bien de l’organisation nommée avant d’accorder le badge.</p><div class="row"><button class="follow" data-a="ofcmod" data-v="${c.id}|1">Accorder</button><button class="follow on" style="background:var(--bg)" data-a="ofcmod" data-v="${c.id}|0">Refuser</button></div></div>`).join('') + '<h3 class="sec">Signalements</h3>' : '';
 Object.assign(F, {
   async article() {
@@ -1908,11 +1931,11 @@ Object.assign(A, {
   callsclear() { sure('Effacer l’historique des appels ?', 'Les appels disparaissent de votre historique seulement.', 'callsok', 'Tout effacer'); },
   async callsok() { await run(sb.rpc('hide_calls', { p_calls: (S.calls || []).filter(c => c.ended_at).map(c => c.id) })); $('#sheet').close(); toast('Historique effacé'); loadCalls(); },
   async ohide(id) { await run(sb.rpc('hide_order', { p_order: id })); toast('Commande retirée de votre liste'); loadShop(); },
-  shopclose() { sure('Fermer la boutique ?', 'La boutique, ses articles et leurs photos sont supprimés, ainsi que l’historique de ses commandes, pour vous comme pour vos clients. Les commandes en cours doivent d’abord être livrées ou refusées.', 'shopcloseok', 'Fermer définitivement'); },
+  shopclose() { if (!trader()) return sure('Retirer la demande ?', 'Votre demande de commerçant est supprimée. Vous pourrez en refaire une plus tard.', 'shopcloseok', 'Retirer ma demande'); sure('Fermer la boutique ?', 'La boutique, ses articles et leurs photos sont supprimés, ainsi que l’historique de ses commandes, pour vous comme pour vos clients. Les commandes en cours doivent d’abord être livrées ou refusées.', 'shopcloseok', 'Fermer définitivement'); },
   async shopcloseok() {
     const id = SH.mine.id, ph = (SH.prods || []).flatMap(p => p.photos).map(photoPath).filter(Boolean);
     await run(sb.from('shops').delete().eq('id', id)); if (ph.length) sb.storage.from('avatars').remove(ph).then(() => {});
-    $('#sheet').close(); SH.mine = null; SH.prods = SH.inbox = null; toast('Boutique fermée'); loadShop();
+    $('#sheet').close(); toast(trader() ? 'Boutique fermée' : 'Demande retirée'); SH.mine = null; SH.prods = SH.inbox = null; loadShop();
   },
   delacct() { sheet('Supprimer mon compte ?', `<form data-f="delacct"><p>Votre profil, vos messages, statuts, moments, canaux, boutique et fichiers sont supprimés définitivement. <b>On ne peut pas revenir en arrière.</b></p><p class="s mut">Vos correspondants gardent les discussions, où vous apparaîtrez comme « Ancien membre ».</p><label>Écrivez SUPPRIMER pour confirmer<input id="dac" autocomplete="off" autocapitalize="characters"></label><button class="b miss">Supprimer mon compte</button></form>`); },
 });
@@ -1982,7 +2005,7 @@ async function profSheet(id) {
   sheet(esc(p.name), `<div class="pfh">${av(p.name, p.avatar_url, p.id)}<div class="grow"><b>${esc(p.name)}</b><div class="s mut">@${esc(p.handle)}${p.follows_me && !mine ? ' · vous suit' : ''}</div>${p.about ? `<p class="s">${esc(p.about)}</p>` : ''}</div></div>
     <div class="pfn">${n('followers', p.followers, p.followers > 1 ? 'abonnés' : 'abonné')}${n('following', p.following, p.following > 1 ? 'abonnements' : 'abonnement')}<span><b>${nf(p.moments)}</b><span class="s mut">moments</span></span></div>
     ${mine ? '<p class="s mut">Votre profil public : nom, photo, présentation et moments sont visibles de tous les membres, sauf des personnes bloquées.</p>' : `<div class="row"><button class="b grow" data-a="pfollow" data-v="${id}|${p.i_follow ? 0 : 1}">${p.i_follow ? 'Ne plus suivre' : p.follows_me ? 'Suivre en retour' : 'Suivre'}</button><button class="follow" data-a="direct" data-v="${id}">${I('message-circle')} Message</button></div>`}
-    ${p.shop_id ? `<button class="it" data-a="goshop" data-v="${p.shop_id}"><span class="ib">${I('shopping-bag')}</span><span class="grow"><b class="cut">${esc(p.shop_name)}</b><span class="sub">Voir la boutique</span></span></button>` : ''}
+    ${p.shop_id && (p.id !== S.me.id || trader()) ? `<button class="it" data-a="goshop" data-v="${p.shop_id}"><span class="ib">${I('shopping-bag')}</span><span class="grow"><b class="cut">${esc(p.shop_name)}</b><span class="sub">Voir la boutique</span></span></button>` : ''}
     ${l.length ? `<div class="pfg">${l.map(th).join('')}</div>` : '<p class="s mut">Aucun moment pour l’instant.</p>'}`);
 }
 Object.assign(A, {
@@ -2167,18 +2190,17 @@ Object.assign(F, {
     toast('Message programmé pour le ' + at.toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })); A.prog();
   },
 });
-/* ---------- Boutique : catégories, recherche, notes, suivi de livraison, avis ---------- */
+/* ---------- Boutique : recherche, notes, suivi de livraison, avis ---------- */
 const CATS = [['mode', 'Mode'], ['beaute', 'Beauté'], ['alimentation', 'Alimentation'], ['maison', 'Maison'], ['electronique', 'Électronique'], ['services', 'Services'], ['autre', 'Autre']];
-const feedQ = () => { let q = sb.from('products').select(FEED).eq('active', true); if (SH.only) q = q.eq('shop_id', SH.only); if (SH.cat) q = q.eq('category', SH.cat); if (SH.q) q = q.ilike('title', likeOf(SH.q)); return q.order('created_at', { ascending: false }).limit(PAGE); };
+const feedQ = () => { let q = sb.from('products').select(FEED).eq('active', true); if (SH.only) q = q.eq('shop_id', SH.only); if (SH.q) q = q.ilike('title', likeOf(SH.q)); return q.order('created_at', { ascending: false }).limit(PAGE); };
 async function shopRates(l) { const ids = [...new Set(l.map(p => p.shop_id))].filter(i => !SH.rate.has(i)); if (!ids.length) return; (await run(sb.rpc('shop_ratings', { p_shops: ids })).catch(() => [])).forEach(r => SH.rate.set(r.shop_id, r)); ids.forEach(i => SH.rate.has(i) || SH.rate.set(i, null)); }
 const stars = n => '★'.repeat(Math.round(n)) + '☆'.repeat(5 - Math.round(n)), rateTxt = r => r ? `${stars(r.stars)} ${String(r.stars).replace('.', ',')} · ${r.reviews} avis` : '';
-const shopTools = () => `<form class="find" data-f="shfind">${I('search')}<input id="shq" type="search" placeholder="Chercher un article" aria-label="Chercher un article" value="${esc(SH.q || '')}"></form><div class="chips">${[['', 'Tout'], ...CATS].map(([k, n]) => `<button data-a="shcat" data-v="${k}" aria-pressed="${(SH.cat || '') === k}">${n}</button>`).join('')}</div>`;
+const shopTools = () => `<form class="find" data-f="shfind">${I('search')}<input id="shq" type="search" placeholder="Chercher un article" aria-label="Chercher un article" value="${esc(SH.q || '')}"></form>`;
 function oSteps(x) {
   const t = d => d ? new Date(d).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '', l = [['Commandée', x.created_at], ['Acceptée', x.accepted_at], ['En route', x.shipped_at], [x.status === 'delivered' ? 'Livrée' : x.status === 'refused' ? 'Refusée' : x.status === 'cancelled' ? 'Annulée' : '', x.done_at]].filter(([n, d]) => n && d);
   return `<ol class="osteps">${l.map(([n, d]) => `<li><b>${n}</b> <span class="mut">${t(d)}</span></li>`).join('')}</ol>${x.seller_note ? `<p class="s">« ${esc(x.seller_note)} »</p>` : ''}`;
 }
 Object.assign(A, {
-  shcat(k) { SH.cat = k || null; SH.feed = null; list(); loadShop(); },
   oship(id) { sheet('Commande en route', `<form data-f="oship"><input type="hidden" id="osi" value="${esc(id)}"><label>Un mot pour le client<input id="osn" maxlength="200" placeholder="Le livreur arrive vers 15 h"></label><button class="b">Prévenir le client</button><p class="s mut">Le client reçoit une notification. Vous pourrez ensuite marquer la commande livrée.</p></form>`); },
   orev(id) { const r = SH.myrev.get(id);
     sheet('Votre avis', `<form data-f="orev"><input type="hidden" id="ori" value="${esc(id)}"><div class="rstars" role="radiogroup" aria-label="Note">${[1, 2, 3, 4, 5].map(n => `<label><input type="radio" name="rs" value="${n}" ${r?.stars === n ? 'checked' : ''}><span aria-hidden="true">★</span><span class="vh">${n} sur 5</span></label>`).join('')}</div><label>Votre avis<textarea id="orb" rows="3" maxlength="500" placeholder="Facultatif">${esc(r?.body || '')}</textarea></label><button class="b">Publier l’avis</button><p class="s mut">Visible des autres membres, avec votre nom.</p>${r ? `<button type="button" class="opt miss" data-a="orevdel" data-v="${esc(id)}">${I('trash-2')}<b>Retirer mon avis</b></button>` : ''}</form>`); },

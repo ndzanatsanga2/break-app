@@ -389,7 +389,20 @@ reset role; select pg_temp.ok((select count(*) = 1 from public.events) and not e
 \set H '''90000000-0000-4000-8000-000000000001'''
 set role authenticated; select set_config('test.uid', :E, false);
 select pg_temp.refuse(format('insert into public.shops (id, owner_id, name) values (%L, %L, ''Chez Eli'')', :H, :E), 'choisir l’id de sa boutique');
-insert into public.shops (owner_id, name) values (:E, 'Chez Eli') returning id as shop \gset
+select public.ask_shop('Chez Eli', null, 'Pagnes et tissus au marché', 40, 'Libreville', '+241 01 02 03 04') as shop \gset
+select pg_temp.refuse(format('insert into public.products (shop_id, title, price, photos) values (%L, ''Pagne'', 10, array[%L])', :'shop', :P || :'shop' || '/91000000-0000-4000-8000-0000000000aa.jpg'), 'publier avant l’accord de la modération');
+select pg_temp.refuse(format('update public.shops set status = ''yes'' where id = %L', :'shop'), 'accepter sa propre demande');
+select pg_temp.refuse(format('select public.mod_shop(%L, true)', :'shop'), 'accepter sans être modérateur');
+select pg_temp.refuse('select * from public.mod_shops()', 'lire les demandes sans être modérateur');
+select pg_temp.ok(not private.avatar_allowed(:'shop' || '/91000000-0000-4000-8000-0000000000aa.jpg'), 'pas de photo avant l’accord');
+select set_config('test.uid', :F, false); select pg_temp.ok((select count(*) = 0 from public.shops), 'une demande est invisible pour les autres');
+reset role; insert into private.moderators values (:G) on conflict do nothing; set role authenticated; select set_config('test.uid', :G, false);
+select pg_temp.ok((select items = 40 and city = 'Libreville' and phone = '+24101020304' from public.mod_shops() where id = :'shop'), 'la modération lit la demande'); select public.mod_shop(:'shop', false);
+select set_config('test.uid', :E, false); select pg_temp.ok((select status = 'refused' from public.shops where id = :'shop'), 'demande refusée');
+select pg_temp.ok(public.ask_shop('Chez Eli', null, 'Pagnes et tissus au marché', 60, 'Libreville', '+24101020304') = :'shop'::uuid, 'refaire une demande');
+select set_config('test.uid', :G, false); select public.mod_shop(:'shop', true); select pg_temp.refuse(format('select public.mod_shop(%L, false)', :'shop'), 'décider deux fois');
+reset role; delete from private.moderators where user_id = :G; select pg_temp.ok((select count(*) = 0 from private.shop_requests), 'les détails de la demande sont effacés'); set role authenticated; select set_config('test.uid', :E, false);
+select pg_temp.refuse('select public.ask_shop(''Deux'', null, ''Pagnes et tissus'', 5, ''Oyem'', ''+24101020304'')', 'redemander avec une boutique ouverte');
 select pg_temp.refuse(format('insert into public.shops (owner_id, name) values (%L, ''Faux'')', :F), 'ouvrir une boutique au nom d’un autre');
 select pg_temp.refuse(format('insert into public.shops (owner_id, name) values (%L, ''Deux'')', :E), 'deux boutiques');
 insert into public.products (id, shop_id, title, price, photos) values ('91000000-0000-4000-8000-000000000001', :'shop', 'Pagne wax', 7500, array[:P || :'shop' || '/91000000-0000-4000-8000-0000000000aa.jpg']);
@@ -498,7 +511,8 @@ select set_config('test.uid', :E, false);
 update public.channels set shop_id = :'shop' where id = :'oc';
 select pg_temp.ok((select shop_id = :'shop'::uuid from public.official_list() where id = :'oc'), 'boutique liée');
 select public.create_channel('Autre', null) as oc2 \gset
-select set_config('test.uid', :F, false); insert into public.shops (owner_id, name) values (:F, 'Chez Fay') returning id as fshop \gset
+select set_config('test.uid', :F, false); select public.ask_shop('Chez Fay', null, 'Plats cuisinés maison', 12, 'Oyem', '+24101020304') as fshop \gset
+reset role; update public.shops set status = 'yes' where id = :'fshop'; set role authenticated;
 select set_config('test.uid', :E, false);
 select pg_temp.refuse(format('update public.channels set shop_id = %L where id = %L', :'fshop', :'oc'), 'lier la boutique d’un autre');
 insert into public.posts (channel_id, title, body, cover_url) values (:'oc', 'Fermeture lundi', repeat('Texte. ', 1500), :P || :'oc' || '/94000000-0000-4000-8000-000000000001.jpg');
