@@ -660,3 +660,72 @@ select pg_temp.refuse(format('insert into public.moments (id, user_id, photos, a
 select set_config('test.uid', :F, false);
 select pg_temp.ok(private.moment_file(:E || '/92000000-0000-4000-8000-000000000009/93000000-0000-4000-8000-000000000013.m4a', false), 'F écoute le son du moment');
 reset role;
+-- ---------- Accord, suspension, stockage (31 décembre) ----------
+insert into auth.users (id, raw_user_meta_data, email, email_confirmed_at) select ('d000000' || g || '-0000-4000-8000-000000000001')::uuid, jsonb_build_object('name', 'S' || g), 's' || g || '@test.fr', now() from generate_series(1, 4) g;
+\set S1 '''d0000001-0000-4000-8000-000000000001'''
+\set S2 '''d0000002-0000-4000-8000-000000000001'''
+\set S3 '''d0000003-0000-4000-8000-000000000001'''
+\set S4 '''d0000004-0000-4000-8000-000000000001'''
+set role authenticated; select set_config('test.uid', :S2, false);
+select public.start_direct(:S1) as sd \gset
+insert into public.messages (conversation_id, sender_id, body) values (:'sd', :S2, 'Bonjour');
+insert into public.blocks (blocker_id, blocked_id) values (:S2, :S4);
+select public.save_push('https://fcm.googleapis.com/fcm/send/s2', repeat('B', 87), repeat('a', 22), true);
+select set_config('test.uid', :S3, false); select public.save_push('https://fcm.googleapis.com/fcm/send/s3', repeat('B', 87), repeat('a', 22), true);
+select set_config('test.uid', :S1, false);
+select public.create_group('Inconnus', array[:S2, :S3]::uuid[]) as sg \gset
+select public.start_call(:'sg', false) as sc \gset
+reset role; select pg_temp.ok((select array_agg(user_id) = array[:S2]::uuid[] from public.push_targets('call', :'sc')), 'l’appel ne notifie que la personne qui avait déjà écrit'); set role authenticated;
+select set_config('test.uid', :S3, false);
+select pg_temp.ok((select age >= 3600 and live = 1 from public.my_calls() where id = :'sc'), 'ajouté par un inconnu : l’appel ne sonne pas, mais reste visible');
+insert into public.messages (conversation_id, sender_id, body) values (:'sg', :S3, 'Ok');
+select pg_temp.ok((select age < 45 from public.my_calls() where id = :'sc'), 'après avoir écrit dans le groupe, les appels sonnent');
+select pg_temp.refuse('update public.members set agreed = true', 'changer son accord directement');
+select set_config('test.uid', :S1, false); select public.leave_call(:'sc'); select public.add_member(:'sg', :S4);
+select set_config('test.uid', :S4, false); select public.start_call(:'sg', false) as sc4 \gset
+select set_config('test.uid', :S2, false);
+select pg_temp.ok((select age >= 3600 from public.my_calls() where id = :'sc4'), 'une personne bloquée ne fait pas sonner par un groupe commun');
+select set_config('test.uid', :S4, false); select public.leave_call(:'sc4');
+-- Stockage
+select set_config('test.uid', :S1, false); select set_config('test.f', :'sg' || '/' || :S1 || '/d1000000-0000-4000-8000-000000000001.bin', false);
+select public.start_upload(current_setting('test.f'), 1000, 'application/octet-stream'); select public.end_upload(current_setting('test.f'));
+select pg_temp.refuse('select public.start_upload(current_setting(''test.f''), 1000, ''application/octet-stream'')', 'reprendre un envoi retiré');
+select pg_temp.refuse('update public.uploads set ended_at = now()', 'libérer la place soi-même');
+reset role;
+select pg_temp.ok((select ended_at is null from public.uploads where path = current_setting('test.f')) and current_setting('test.f') not in (select public.expired_files()), 'un fichier retiré compte encore, et attend la fin des adresses d’envoi');
+select pg_temp.ok(public.upload_size(:S1, current_setting('test.f')) is null, 'un envoi retiré ne peut plus être finalisé en arrière-plan');
+update public.uploads set dropped_at = now() - interval '2 hours' where path = current_setting('test.f');
+select pg_temp.ok(current_setting('test.f') in (select public.expired_files()), 'le ménage efface ensuite le fichier retiré');
+select public.files_removed(array[current_setting('test.f')]);
+select pg_temp.ok((select ended_at is not null from public.uploads where path = current_setting('test.f')), 'la place est libérée après effacement');
+-- Suspension : le refus doit venir du garde-fou, pas d'une autre erreur.
+create function pg_temp.refuse_suspendu(q text, what text) returns void language plpgsql as $$ declare m text; begin
+  begin execute q; exception when others then m := sqlerrm; end;
+  if m is distinct from 'Votre compte est suspendu' then raise exception 'ECHEC : % (%)', what, coalesce(m, 'accepté'); end if; raise notice 'ok : %', what; end $$;
+set role authenticated; select public.create_channel('Canal S1', null) as sk \gset
+reset role; insert into private.suspensions (user_id) values (:S1); set role authenticated;
+select pg_temp.refuse_suspendu(format('select public.start_call(%L, false)', :'sg'), 'suspendu : appeler');
+select pg_temp.refuse_suspendu(format('select public.start_direct(%L)', :S3), 'suspendu : ouvrir une nouvelle discussion');
+select pg_temp.ok(public.start_direct(:S2) = :'sd'::uuid, 'suspendu : rouvrir une discussion existante');
+select pg_temp.refuse_suspendu('select public.create_channel(''x'', null)', 'suspendu : créer un canal');
+select pg_temp.refuse_suspendu(format('update public.channels set name = ''x'' where id = %L', :'sk'), 'suspendu : renommer son canal');
+select pg_temp.refuse_suspendu(format('update public.conversations set name = ''x'' where id = %L', :'sg'), 'suspendu : renommer un groupe');
+select pg_temp.refuse_suspendu(format('select public.remove_member(%L, %L)', :'sg', :S3), 'suspendu : exclure quelqu’un');
+select pg_temp.refuse_suspendu(format('select public.set_role(%L, %L, ''admin'')', :'sg', :S3), 'suspendu : nommer un administrateur');
+select pg_temp.refuse_suspendu(format('select public.group_invite(%L, ''get'')', :'sg'), 'suspendu : créer un lien d’invitation');
+select pg_temp.refuse_suspendu(format('update public.profiles set name = ''x'' where id = %L', :S1), 'suspendu : changer son profil');
+select pg_temp.refuse(format('insert into storage.objects (bucket_id, name) values (''avatars'', %L)', :S1 || '/d2000000-0000-4000-8000-000000000001.jpg'), 'suspendu : déposer une photo');
+select set_config('test.uid', :S3, false); select public.start_call(:'sg', false) as sc5 \gset
+select set_config('test.uid', :S1, false);
+select pg_temp.refuse_suspendu(format('select public.join_call(%L)', :'sc5'), 'suspendu : rejoindre un appel');
+select public.leave_call(:'sc5'); select public.mark_read(:'sg');
+update public.members set muted = true where conversation_id = :'sg' and user_id = :S1;
+select public.remove_member(:'sg', :S1);
+select pg_temp.ok(not private.is_member(:'sg'), 'suspendu : refuser un appel, lire, mettre en sourdine et quitter restent possibles');
+select public.delete_account('SUPPRIMER');
+reset role;
+select pg_temp.ok((select until > now() from private.suspended_keys where user_id = :S1) and not exists (select 1 from auth.users where id = :S1), 'suspendu : supprimer son compte reste possible');
+insert into auth.users (id, email, email_confirmed_at) values ('d0000005-0000-4000-8000-000000000001', 'S1@test.fr', now());
+select pg_temp.ok(not private.active('d0000005-0000-4000-8000-000000000001'), 'se réinscrire avec la même adresse ne lève pas la suspension');
+delete from private.suspensions where user_id = 'd0000005-0000-4000-8000-000000000001';
+select pg_temp.ok(private.active('d0000005-0000-4000-8000-000000000001') and not exists (select 1 from private.suspended_keys), 'la modération peut rétablir le compte');
