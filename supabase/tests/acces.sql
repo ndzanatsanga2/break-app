@@ -743,3 +743,28 @@ insert into auth.users (id, email, email_confirmed_at) values ('d0000005-0000-40
 select pg_temp.ok(not private.active('d0000005-0000-4000-8000-000000000001'), 'se réinscrire avec la même adresse ne lève pas la suspension');
 delete from private.suspensions where user_id = 'd0000005-0000-4000-8000-000000000001';
 select pg_temp.ok(private.active('d0000005-0000-4000-8000-000000000001') and not exists (select 1 from private.suspended_keys), 'la modération peut rétablir le compte');
+-- ---------- Audit, points 5 à 7 ----------
+insert into auth.users (id, raw_user_meta_data) select ('e000000' || g || '-0000-4000-8000-000000000001')::uuid, jsonb_build_object('name', 'T' || g, 'avatar_url', case g when 1 then 'https://lh3.googleusercontent.com/a/photo=s96-c' else 'https://pisteur.example/x.png' end) from generate_series(1, 4) g;
+\set T1 '''e0000001-0000-4000-8000-000000000001'''
+\set T2 '''e0000002-0000-4000-8000-000000000001'''
+\set T3 '''e0000003-0000-4000-8000-000000000001'''
+\set T4 '''e0000004-0000-4000-8000-000000000001'''
+select pg_temp.ok((select avatar_url is not null from public.profiles where id = :T1) and (select avatar_url is null from public.profiles where id = :T2), 'inscription : photo Google gardée, adresse étrangère ignorée');
+set role authenticated; select set_config('test.uid', :T2, false);
+select pg_temp.refuse(format('update public.profiles set avatar_url = ''https://pisteur.example/x.png'' where id = %L', :T2), 'photo étrangère mise dans ses métadonnées');
+select set_config('test.uid', :T1, false); update public.profiles set avatar_url = null where id = :T1; update public.profiles set avatar_url = 'https://lh3.googleusercontent.com/a/photo=s96-c' where id = :T1;
+select pg_temp.ok((select avatar_url like 'https://lh3%' from public.profiles where id = :T1), 'remettre sa photo Google');
+select public.create_group('Relais', array[:T2, :T3, :T4]::uuid[]) as tg \gset
+select public.group_invite(:'tg', 'get') as tc \gset
+select pg_temp.refuse('select invite_code from public.conversations', 'lire le lien d’invitation dans la table');
+select pg_temp.ok((select count(*) = 1 from (select id, name, avatar_url, pinned_id, ttl from public.conversations where id = :'tg') x), 'le reste du groupe se lit toujours');
+select public.remove_member(:'tg', :T4); select set_config('test.uid', :T4, false);
+select pg_temp.refuse(format('select public.join_group(%L)', :'tc'), 'revenir avec l’ancien lien après une exclusion');
+select set_config('test.uid', :T1, false); select public.group_invite(:'tg', 'get') as tc2 \gset
+select set_config('test.uid', :T4, false); select pg_temp.ok(public.join_group(:'tc2') = :'tg'::uuid, 'le nouveau lien fonctionne');
+select public.remove_member(:'tg', :T4); select set_config('test.uid', :T1, false);
+select pg_temp.ok(public.group_invite(:'tg', 'get') = :'tc2', 'un départ volontaire ne change pas le lien');
+select public.delete_account('SUPPRIMER'); reset role;
+select pg_temp.ok((select count(*) = 2 and count(*) filter (where role = 'admin') = 1 from public.members where conversation_id = :'tg'), 'administrateur supprimé : un membre prend la suite');
+set role authenticated; select set_config('test.uid', :T2, false); select public.delete_account('SUPPRIMER'); select set_config('test.uid', :T3, false); select public.delete_account('SUPPRIMER'); reset role;
+select pg_temp.ok(not exists (select 1 from public.conversations where id = :'tg'), 'dernier compte supprimé : le groupe disparaît');

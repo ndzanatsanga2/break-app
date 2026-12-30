@@ -224,7 +224,7 @@ async function listen() {
   live = sb.channel('user:' + S.me.id, { config: { private: true } })
     .on('broadcast', { event: 'message' }, ({ payload }) => onMessage(payload))
     .on('broadcast', { event: 'members' }, ({ payload }) => { E2E.st.delete(payload?.conversation_id); soonRefresh(); })
-    .on('broadcast', { event: 'cles' }, () => { E2E.st.clear(); setTimeout(() => S.chat && E2E.state(S.chat).catch(() => {}), 1500); })
+    .on('broadcast', { event: 'cles' }, () => { E2E.st.clear(); setTimeout(() => S.chat && plainBar(), 1500); })
     .on('broadcast', { event: 'call' }, () => loadCalls())
     .on('broadcast', { event: 'status' }, () => loadSts())
     .on('broadcast', { event: 'moment' }, () => S.tab === 'moments' && loadMoms())
@@ -309,7 +309,7 @@ function pane() {
     const [i, t, d] = S.tab === 'settings' ? ['smartphone', 'Break, partout avec vous', 'Installez l’application pour la retrouver sur votre écran d’accueil.'] : ['message-circle', 'Choisissez une discussion', 'Ou créez un groupe.'];
     return void ($('#pane').innerHTML = `<div class="empty"><span class="big-i">${I(i)}</span><h2>${t}</h2><p class="mut">${d}</p>${S.tab === 'settings' ? '<button class="b sm" data-a="install">Installer</button>' : '<button class="b sm" data-a="newgroup">Créer un groupe</button>'}</div>`);
   }
-  $('#pane').innerHTML = `<header class="bar">${ib('arrow-left', 'back', 'Retour').replace('"ib"', '"ib back"')}<button class="who" data-a="info" id="hd"></button>${ib('phone', 'call', 'Appel audio', c.id)}${ib('video', 'vcall', 'Appel vidéo', c.id)}${ib('ellipsis-vertical', 'info', 'Infos')}${ib('x', 'back', 'Fermer la discussion').replace('"ib"', '"ib shut"')}</header><div id="oncall"></div><div id="log" tabindex="0" aria-label="Messages"></div><div id="rep"></div><div id="foot"></div>`;
+  $('#pane').innerHTML = `<header class="bar">${ib('arrow-left', 'back', 'Retour').replace('"ib"', '"ib back"')}<button class="who" data-a="info" id="hd"></button>${ib('phone', 'call', 'Appel audio', c.id)}${ib('video', 'vcall', 'Appel vidéo', c.id)}${ib('ellipsis-vertical', 'info', 'Infos')}${ib('x', 'back', 'Fermer la discussion').replace('"ib"', '"ib shut"')}</header><div id="oncall"></div><div id="log" tabindex="0" aria-label="Messages"></div><div id="clair"></div><div id="rep"></div><div id="foot"></div>`;
   hang(); foot(); head(); log(); onCallBar();
 }
 const COMP = ph => `<form id="comp" data-f="${ph[0]}">${ib('smile', 'emoji', 'Émojis')}<textarea id="txt" rows="1" maxlength="8000" placeholder="${ph[1]}" aria-label="${ph[1]}"></textarea>${ib('paperclip', 'attach', 'Joindre une photo, une vidéo ou un fichier')}${ph[0] === 'send' ? `<button type="button" class="ib go mic" data-a="voice" aria-label="Enregistrer un message vocal" title="Message vocal">${I('mic')}</button>` : ''}<button class="ib go ${ph[0] === 'send' ? 'send' : ''}" aria-label="${ph[0] === 'send' ? 'Envoyer' : 'Publier'}">${I('send')}</button></form><div id="emos"></div>`;
@@ -333,6 +333,12 @@ function swap(o, html) {
   o.querySelectorAll('img.big').forEach(i => { const k = kept.get(i.src); if (k && k !== i) { k.style.cssText = i.style.cssText; i.replaceWith(k); } });
 }
 let drawn = { c: null, s: null };
+// Tant qu'une personne n'a pas de clé, les messages partent sans chiffrement de bout en bout : on le dit au-dessus de la saisie.
+async function plainBar() {
+  const id = S.chat, c = conv(id), put = h => { const o = $('#clair'); if (S.chat === id && o && o.innerHTML !== h) o.innerHTML = h; }; if (!c || c.ek) return put('');
+  let who = '', x; try { x = await E2E.state(id); if (x.ek || x.ready) return put(''); const l = people(id).filter(p => !x.devices.some(d => d.user_id === p.id)); who = l.length === 1 ? `${esc(l[0].name.split(' ')[0])} doit ouvrir la nouvelle version de Break.` : l.length ? `${l.length} personnes doivent ouvrir la nouvelle version de Break.` : ''; } catch {}
+  if (!conv(id)?.ek) put(`<button class="clair" data-a="crypt">${I('info')}<span><b>Messages pas encore chiffrés de bout en bout.</b> ${who}</span></button>`);
+}
 function log(keep) {
   const o = $('#log'), c = conv(S.chat); if (!o || !c) return;
   const l = S.msgs.get(c.id), atEnd = o.scrollHeight - o.scrollTop - o.clientHeight < 80, top = o.scrollTop;
@@ -350,7 +356,7 @@ function log(keep) {
       <div class="h">${m.failed ? `<button class="miss" data-a="resend" data-v="${m.id}">Non envoyé, réessayer</button>` : (m.expires_at ? `<span role="img" aria-label="Message éphémère" title="Disparaît ${esc(new Date(m.expires_at).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}">${I('timer')}</span>` : '') + hm(m.created_at) + ' ' + st}${m.deleted_at || m.pending || m.failed ? '' : `<button class="act rep" data-a="reply" data-v="${m.id}" aria-label="Répondre à ce message" title="Répondre">${I('reply')}</button><button class="act" data-a="act" data-v="${m.id}" aria-label="Actions sur le message">${I('smile')}</button>`}</div>${rs.length ? `<span class="re">${rs.map(([e, n]) => esc(e) + (n > 1 ? ' ' + n : '')).join(' ')}</span>` : ''}</div>`;
   }).join(''));
   sign(l.flatMap(m => m.file_path && pictured(m) && shown(m) ? m.locked ? [] : [[shown(m), m.file_r2, m]] : m.file_wave ? [[m.file_path, m.file_r2, m]] : []));
-  if (vox.id) paintVoice(); pinBar();
+  if (vox.id) paintVoice(); pinBar(); plainBar();
   o.scrollTop = keep && !atEnd ? top : atEnd || !keep ? o.scrollHeight : top;
 }
 function replyBar() { const m = S.reply; $('#rep').innerHTML = m ? `<div class="row" style="padding:8px 12px 0;background:var(--bg)"><div class="q grow" style="margin:0"><b>Réponse à ${m.sender_id === S.me.id ? 'vous-même' : esc(people(S.chat).find(p => p.id === m.sender_id)?.name || 'un ancien membre')}</b><span class="cut" style="display:block">${esc(brief(m))}</span></div>${ib('x', 'unreply', 'Annuler la réponse')}</div>` : ''; }
@@ -1013,7 +1019,7 @@ async function matchBook(l) {
 async function contactSheet(q = '') {
   const l = book(), pick = 'contacts' in navigator && 'ContactsManager' in window, src = `<div class="box" style="margin:0">${pick ? `<button class="it" data-a="phonebook"><span class="ib">${I('smartphone')}</span><span class="grow"><b>Contacts du téléphone</b><span class="sub">Vous choisissez lesquels</span></span></button>` : ''}<button class="it" data-a="gcontacts"><span class="ib">${I('mail')}</span><span class="grow"><b>Contacts Google</b><span class="sub">Avec votre compte Google</span></span></button><button class="it" data-a="vcard"><span class="ib">${I('upload')}</span><span class="grow"><b>Fichier de contacts</b><span class="sub">Format .vcf</span></span></button></div>`;
   const find = `<label class="opt" style="display:flex"><span class="grow">Mes contacts peuvent me retrouver<span class="s mut" style="display:block;font-weight:400">Avec l’adresse e-mail de mon compte</span></span><input type="checkbox" id="findme" ${S.set.findable === false ? '' : 'checked'}></label>`;
-  if (!l.length) return sheet('Mes contacts', `<div class="center"><div class="empty" style="padding:0"><span class="big-i">${I('users')}</span></div><p>Voyez lesquels de vos proches sont déjà sur Break, et invitez les autres.</p></div>${src}${!pick && apple ? '<p class="s mut">Sur iPhone, Apple ne laisse pas une application web lire le carnet d’adresses. Dans Contacts, ouvrez une liste, choisissez Exporter, puis ouvrez ici le fichier .vcf.</p>' : ''}${find}<p class="s mut">Vos contacts restent sur cet appareil. Break n’envoie que des empreintes chiffrées, comparées puis oubliées.</p>`);
+  if (!l.length) return sheet('Mes contacts', `<div class="center"><div class="empty" style="padding:0"><span class="big-i">${I('users')}</span></div><p>Voyez lesquels de vos proches sont déjà sur Break, et invitez les autres.</p></div>${src}${!pick && apple ? '<p class="s mut">Sur iPhone, Apple ne laisse pas une application web lire le carnet d’adresses. Dans Contacts, ouvrez une liste, choisissez Exporter, puis ouvrez ici le fichier .vcf.</p>' : ''}${find}<p class="s mut">Vos contacts restent sur cet appareil. Break n’envoie que des empreintes de leurs adresses et numéros, comparées puis oubliées.</p>`);
   sheet('Mes contacts', '<p class="mut" role="status">Recherche de vos proches…</p>'); let m; try { m = await matchBook(l); } catch (e) { m = new Map(); toast(explain(e)); } if (!$('#sheet').open) return;
   const on = l.map((c, i) => [c, i, m.get(c.n + '|' + (c.e[0] || c.t[0]))]), yes = on.filter(x => x[2]), no = on.filter(x => !x[2]);
   sheet('Mes contacts', `<input id="cf" type="search" placeholder="Chercher un nom" aria-label="Chercher un nom">${yes.length ? `<h3>Sur Break</h3><div>${yes.map(([c, , p]) => `<button class="opt" data-n="${esc(plain(c.n + ' ' + p.name))}" data-a="direct" data-v="${p.id}">${av(p.name, p.avatar_url, p.id)}<span class="grow"><b class="cut" style="display:block">${esc(c.n)}</b><span class="s mut">@${esc(p.handle)}</span></span><span class="follow" style="display:grid;place-items:center">Écrire</span></button>`).join('')}</div>` : '<p class="mut">Aucun de vos contacts n’est encore sur Break. Invitez-les.</p>'}
@@ -1399,7 +1405,7 @@ const A = {
   async older() { const o = $('#log'), h = o.scrollHeight - o.scrollTop, id = S.chat; await load(id, true); if (S.chat === id) { log(true); o.scrollTop = o.scrollHeight - h; } },
   async direct(id) { const c = await run(sb.rpc('start_direct', { p_other: id })); await refresh(); $('#sheet').close(); openChat(c); },
   async creategroup() { const n = $('#gn').value.trim(); if (!n) { toast('Donnez un nom au groupe'); return $('#gn').focus(); } if (!picked.size) return toast('Choisissez au moins une personne'); const c = await run(sb.rpc('create_group', { p_name: n, p_members: [...picked.keys()] })); await refresh(); $('#sheet').close(); openChat(c); },
-  async kick(id) { await run(sb.rpc('remove_member', { p_conversation: S.chat, p_user: id })); await refresh(); sheets.info(); },
+  async kick(id) { await run(sb.rpc('remove_member', { p_conversation: S.chat, p_user: id })); toast('Personne retirée. S’il y avait un lien d’invitation, il a changé'); await refresh(); sheets.info(); },
   leave: () => sheet('Quitter le groupe ?', '<p>Vous ne verrez plus ses messages. Un administrateur pourra vous ajouter à nouveau.</p><button class="b" data-a="leaveok">Quitter le groupe</button>'),
   async leaveok() { const c = S.chat; await run(sb.rpc('remove_member', { p_conversation: c, p_user: S.me.id })); $('#sheet').close(); S.chat = null; S.msgs.delete(c); stopRoom(); await refresh(); draw(); toast('Vous avez quitté le groupe'); },
   async mute() { const c = conv(S.chat); await run(sb.from('members').update({ muted: !c.muted }).eq('conversation_id', c.id).eq('user_id', S.me.id)); $('#sheet').close(); toast(c.muted ? 'Notifications réactivées' : 'Discussion en sourdine'); refresh(); },
@@ -1937,7 +1943,7 @@ Object.assign(A, {
     await run(sb.from('shops').delete().eq('id', id)); if (ph.length) sb.storage.from('avatars').remove(ph).then(() => {});
     $('#sheet').close(); toast(trader() ? 'Boutique fermée' : 'Demande retirée'); SH.mine = null; SH.prods = SH.inbox = null; loadShop();
   },
-  delacct() { sheet('Supprimer mon compte ?', `<form data-f="delacct"><p>Votre profil, vos messages, statuts, moments, canaux, boutique et fichiers sont supprimés définitivement. <b>On ne peut pas revenir en arrière.</b></p><p class="s mut">Vos correspondants gardent les discussions, où vous apparaîtrez comme « Ancien membre ».</p><label>Écrivez SUPPRIMER pour confirmer<input id="dac" autocomplete="off" autocapitalize="characters"></label><button class="b miss">Supprimer mon compte</button></form>`); },
+  delacct() { sheet('Supprimer mon compte ?', `<form data-f="delacct"><p>Votre profil, vos statuts, moments, canaux et votre boutique sont supprimés définitivement. <b>On ne peut pas revenir en arrière.</b></p><p class="s mut">Les messages et fichiers déjà envoyés restent chez vos correspondants, sous le nom « Ancien membre ». Pour les effacer, supprimez-les avant.</p><label>Écrivez SUPPRIMER pour confirmer<input id="dac" autocomplete="off" autocapitalize="characters"></label><button class="b miss">Supprimer mon compte</button></form>`); },
 });
 // Fichiers rangés dans un dossier à mon nom (ou à celui de ma boutique, de mes canaux) : retirés avant le compte.
 async function myFiles(bucket, dir, deep) {
