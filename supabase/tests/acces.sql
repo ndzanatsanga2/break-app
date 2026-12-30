@@ -837,3 +837,13 @@ select pg_temp.ok((select count(*) = 1 and bool_and(a = b) from public.my_conver
 reset role; delete from realtime.messages; set role authenticated; select public.mark_read(:'uc'); reset role;
 select pg_temp.ok((select count(*) = 2 and bool_and(payload ->> 'read' = :U2 and payload ->> 'at' is not null) from realtime.messages where event = 'members'), 'une lecture dit qui a lu, sans tout recharger');
 set role authenticated; select set_config('test.uid', :U3, false); select pg_temp.ok((select count(*) = 0 from public.my_conversation(:'uc')), 'une discussion étrangère ne se lit pas');
+
+-- ---------- Message reçu ----------
+reset role; insert into public.messages (conversation_id, sender_id, body, created_at) values (:'uc', :U1, 'Tu es là ?', clock_timestamp()); update public.members set last_read_at = now() - interval '1 hour', received_at = now() - interval '1 hour' where conversation_id = :'uc'; delete from realtime.messages;
+set role authenticated; select set_config('test.uid', :U1, false); select public.mark_received(); reset role;
+select pg_temp.ok((select received_at < now() - interval '30 minutes' from public.members where conversation_id = :'uc' and user_id = :U2), 'l’expéditeur ne peut pas déclarer reçu à la place de l’autre');
+delete from realtime.messages; set role authenticated; select set_config('test.uid', :U2, false); select public.mark_received();
+select pg_temp.refuse('update public.members set received_at = now()', 'écrire la date de réception à la main');
+reset role; select pg_temp.ok((select received_at > now() - interval '1 minute' and last_read_at < now() - interval '30 minutes' from public.members where conversation_id = :'uc' and user_id = :U2), 'reçu, mais pas encore lu');
+select pg_temp.ok((select count(*) = 1 and bool_and((payload ->> 'got')::timestamptz > (payload ->> 'at')::timestamptz) from realtime.messages where event = 'members' and topic = 'user:' || :U1), 'l’expéditeur est prévenu de la réception');
+delete from realtime.messages; set role authenticated; select pg_sleep(0.01); select public.mark_received(); reset role; select pg_temp.ok((select count(*) = 0 from realtime.messages), 'rien de nouveau : rien n’est écrit ni envoyé');

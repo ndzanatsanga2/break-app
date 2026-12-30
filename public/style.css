@@ -237,3 +237,5 @@ input[type=checkbox]{width:24px;height:24px;accent-color:var(--acc);flex:none;pa
 .pth .au{display:flex;gap:4px;align-items:flex-start}.pth .au .add .cut{max-width:72px}
 #shw .find+.pgrid{margin-top:8px}
 .clair{display:flex;gap:10px;align-items:flex-start;width:100%;padding:9px 16px;background:var(--soft);font-size:13px;line-height:1.4;text-align:start}.clair svg{width:16px;height:16px;flex:none;margin-top:1px}
+/* Coches de la liste : grises, puis colorées une fois le message lu. */
+.it .sub .ck{display:inline-flex;flex:none}.it .sub .ck svg{width:19px;height:19px}.it .sub .read{color:var(--seen,var(--act))}.it .sub .read svg{stroke-width:3}

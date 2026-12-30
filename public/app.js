@@ -183,20 +183,28 @@ async function refreshOne(cid) {
     rail(); if (S.tab === 'chats') rows(); if (S.chat === cid) { head(); log(true); } keepCache(); flush();
   } catch { return refresh(); }
 }
-// Quelqu'un a lu : le serveur dit qui et quand, rien à recharger.
-function onRead({ conversation_id: cid, read, at }) {
-  const p = people(cid).find(x => x.id === read), c = conv(cid); if (!p || !c) return soonRefresh(); if (new Date(at) > new Date(p.read)) p.read = at;
-  if (read === S.me.id) { if (c.unread > 0) refreshOne(cid); } else if (S.chat === cid) log(true);
+// Quelqu'un a reçu ou lu : le serveur dit qui et quand, rien à recharger.
+function onRead({ conversation_id: cid, read, at, got }) {
+  const p = people(cid).find(x => x.id === read), c = conv(cid); if (!p || !c) return soonRefresh(); const later = new Date(at) > new Date(p.read);
+  if (later) p.read = at; if (got && !(new Date(p.got) > new Date(got))) p.got = got;
+  if (read === S.me.id) { if (later && c.unread > 0) refreshOne(cid); return; } if (S.chat === cid) log(true); if (S.tab === 'chats' && c.last_sender === S.me.id) rows();
+}
+// Prévient l'expéditeur que ses messages sont arrivés sur cet appareil. Le serveur n'écrit rien s'il n'y a rien de nouveau.
+let gotT; const received = () => { clearTimeout(gotT); gotT = setTimeout(() => S.me && !S.cached && run(sb.rpc('mark_received')).catch(() => {}), 200); };
+// Un trait : envoyé. Deux traits : reçu par tous. Deux traits colorés : lu par tous.
+function ticks(c, at) {
+  const l = people(c.id).filter(p => p.id !== S.me.id), d = new Date(at), read = l.length > 0 && l.every(p => new Date(p.read) >= d), got = read || (l.length > 0 && l.every(p => new Date(p.read) >= d || new Date(p.got) >= d));
+  return `<span class="ck ${read ? 'read' : ''}" role="img" aria-label="${read ? 'Lu' : got ? 'Reçu' : 'Envoyé'}">${I(got ? 'check-check' : 'check')}</span>`;
 }
 async function refresh() { refreshing++; try { await refreshAll(); } finally { refreshing--; } }
 async function refreshAll() {
   const who = S.me?.id; if (!who) return;
   try {
     if (!(await soon(sb.auth.getSession(), 15e3)).data.session) throw { message: 'fetch' };
-    const [convs, mem] = await soon(Promise.all([run(sb.rpc('my_conversations')), all(() => sb.from('members').select('conversation_id,user_id,role,last_read_at,profiles(name,handle,avatar_url,about)').order('conversation_id').order('user_id'))]), 20e3);
+    const [convs, mem] = await soon(Promise.all([run(sb.rpc('my_conversations')), all(() => sb.from('members').select('conversation_id,user_id,role,last_read_at,received_at,profiles(name,handle,avatar_url,about)').order('conversation_id').order('user_id'))]), 20e3);
     await openLast(convs);
     if (S.me?.id !== who) return; setDown(false); const back = S.cached; S.cached = false; if (back) goLive();
-    S.convs = convs; S.mem = new Map(); mem.forEach(m => { if (!S.mem.has(m.conversation_id)) S.mem.set(m.conversation_id, []); S.mem.get(m.conversation_id).push({ ...m.profiles, id: m.user_id, role: m.role, read: m.last_read_at }); });
+    S.convs = convs; S.mem = new Map(); mem.forEach(m => { if (!S.mem.has(m.conversation_id)) S.mem.set(m.conversation_id, []); S.mem.get(m.conversation_id).push({ ...m.profiles, id: m.user_id, role: m.role, read: m.last_read_at, got: m.received_at }); });
     if (!S.ready) { S.ready = true; nudge(); }
     if (S.chat && !conv(S.chat)) { S.chat = null; stopRoom(); toast('Vous ne faites plus partie de cette discussion'); draw(); }
     else { rail(); if (S.tab === 'chats') rows(); head(); log(true); }
@@ -258,10 +266,10 @@ async function listen() {
 }
 async function onMessage({ conversation_id: c, message_id: id }) {
   if (S.msgs.has(c)) try { const l = await E2E.open(await run(sb.from('messages').select(MSG).eq('id', id))); merge(c, l); await cited(c, l); const w = l[0]?.sender_id; if (S.chat === c && S.typing.has(w)) { clearTimeout(S.typing.get(w)); S.typing.delete(w); head(); } if (S.chat === c) log(); } catch {}
-  await refreshOne(c); if (S.chat === c) readNow();
+  await refreshOne(c); if (S.chat === c && S.tab === 'chats' && !document.hidden) readNow(); else if (conv(c)?.unread > 0) received();
 }
 // Rattrape ce qui a été manqué (veille du téléphone, coupure).
-async function catchUp() { if (!S.me) return; loadMe(); loadPause(); loadSts(); loadChans(); if (S.chan) loadPosts(S.chan); await refresh(); loadCalls(); progFails(); if (S.chat) try { await load(S.chat); log(); readNow(); } catch {} }
+async function catchUp() { if (!S.me) return; loadMe(); loadPause(); loadSts(); loadChans(); if (S.chan) loadPosts(S.chan); await refresh(); received(); loadCalls(); progFails(); if (S.chat) try { await load(S.chat); log(); readNow(); } catch {} }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.me && !$('#app').hidden) catchUp(); });
 addEventListener('online', () => S.me && !$('#app').hidden && setTimeout(catchUp, 300));
 function stopRoom() { if (room) sb.removeChannel(room); room = null; S.typing.clear(); S.online.clear(); }
@@ -309,9 +317,9 @@ function rows() {
   if (!S.convs.length) return void (o.innerHTML = '<div class="empty"><span class="big-i">' + I('message-circle') + '</span><h3>Retrouvez vos proches</h3><p class="mut">Cherchez dans vos contacts, ou envoyez votre lien.</p><button class="b sm" data-a="contacts">Voir mes contacts</button><button class="b sm alt" data-a="copy">Copier mon lien</button></div>');
   const q = S.q.trim().toLowerCase();
   o.innerHTML = S.convs.filter(c => (S.filter === 'all' || (S.filter === 'new' ? c.unread > 0 : c.kind === 'group')) && title(c).toLowerCase().includes(q)).map(c => {
-    const p = c.last_sender === S.me.id ? 'Vous : ' : c.kind === 'group' && c.last_sender ? (people(c.id).find(x => x.id === c.last_sender)?.name.split(' ')[0] || 'Ancien membre') + ' : ' : '';
+    const mine = c.last_sender === S.me.id && !c.last_deleted, p = c.last_sender === S.me.id ? '' : c.kind === 'group' && c.last_sender ? (people(c.id).find(x => x.id === c.last_sender)?.name.split(' ')[0] || 'Ancien membre') + ' : ' : '';
     const d = dayName(c.last_message_at), t = c.last_deleted ? deleted : c.last_body || c.last_locked || c.last_file_type ? p + brief({ body: c.last_body, locked: c.last_locked && !c.last_body, file_type: c.last_file_type, file_name: c.last_file_name, file_wave: c.last_file_wave }) : c.kind === 'group' ? 'Groupe créé, dites bonjour' : 'Dites bonjour';
-    return `<button class="it" data-a="chat" data-v="${c.id}" ${S.chat === c.id ? 'aria-current="true"' : ''}>${pic(c)}<span class="grow"><span class="top"><b class="cut">${esc(title(c))}</b><time>${d === 'Aujourd’hui' ? hm(c.last_message_at) : d}</time></span><span class="sub"><span class="cut">${esc(t)}</span>${c.muted ? I('bell-off') : ''}${c.unread > 0 ? `<span class="n">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</span></span></button>`;
+    return `<button class="it" data-a="chat" data-v="${c.id}" ${S.chat === c.id ? 'aria-current="true"' : ''}>${pic(c)}<span class="grow"><span class="top"><b class="cut">${esc(title(c))}</b><time>${d === 'Aujourd’hui' ? hm(c.last_message_at) : d}</time></span><span class="sub">${mine ? ticks(c, c.last_message_at) : ''}<span class="cut">${esc(t)}</span>${c.muted ? I('bell-off') : ''}${c.unread > 0 ? `<span class="n">${c.unread > 99 ? '99+' : c.unread}</span>` : ''}</span></span></button>`;
   }).join('') || '<div class="empty"><p class="mut">Aucune discussion ne correspond.</p></div>';
 }
 /* Fond des discussions : un choix pour toutes, et un choix possible pour chacune. Gardé sur cet appareil. */
@@ -367,14 +375,14 @@ function log(keep) {
   const o = $('#log'), c = conv(S.chat); if (!o || !c) return;
   const l = S.msgs.get(c.id), atEnd = o.scrollHeight - o.scrollTop - o.clientHeight < 80, top = o.scrollTop;
   if (!l) return void (o.innerHTML = `<div class="empty"><p class="mut" role="status">${S.loadFail ? '' : 'Chargement…'}</p>${S.loadFail ? '<p>Messages indisponibles.</p><button class="b sm" data-a="chat" data-v="' + c.id + '">Réessayer</button>' : ''}</div>`);
-  const who = new Map(people(c.id).map(p => [p.id, p])), reads = people(c.id).filter(p => p.id !== S.me.id).map(p => new Date(p.read));
+  const who = new Map(people(c.id).map(p => [p.id, p]));
   const nameOf = id => id === S.me.id ? 'Vous' : who.get(id)?.name || 'Ancien membre';
   const known = drawn.c === c.id ? drawn.s : null; drawn = { c: c.id, s: new Set(l.map(m => m.id)) };
   let day = '', prev = null;
   swap(o, (S.more.get(c.id) ? '<button class="b alt sm" style="align-self:center" data-a="older">Messages précédents</button>' : c.ek ? `<button class="day lk" data-a="crypt">${I('lock')}Messages et fichiers chiffrés de bout en bout</button>` : '') + (l.length ? '' : '<div class="day">Aucun message pour le moment</div>') + l.filter(unexp).map(m => {
     const mine = m.sender_id === S.me.id, d = dayName(m.created_at), nd = d !== day, first = nd || prev !== m.sender_id; day = d; prev = m.sender_id;
     const q = m.reply_to && (l.find(x => x.id === m.reply_to) || quotes.get(m.reply_to)), rs = Object.entries((m.reactions || []).reduce((a, r) => (a[r.emoji] = (a[r.emoji] || 0) + 1, a), {}));
-    const seen = reads.length && reads.every(r => r >= new Date(m.created_at)), st = !mine || m.deleted_at ? '' : m.failed ? '' : m.pending ? (m.job && !m.sent ? '' : m.queued ? `<span class="wt">${I('clock')}En attente</span>${m.file_path ? '' : `<button data-a="unsend" data-v="${m.id}">Annuler</button>`}` : 'Envoi…') : `<span class="${seen ? 'read' : ''}" role="img" aria-label="${seen ? 'Lu' : 'Envoyé'}">${I(seen ? 'check-check' : 'check')}</span>`;
+    const st = !mine || m.deleted_at ? '' : m.failed ? '' : m.pending ? (m.job && !m.sent ? '' : m.queued ? `<span class="wt">${I('clock')}En attente</span>${m.file_path ? '' : `<button data-a="unsend" data-v="${m.id}">Annuler</button>`}` : 'Envoi…') : ticks(c, m.created_at);
     return (nd ? `<div class="day">${d}</div>` : '') + `<div class="m ${mine ? 'me' : ''} ${first ? 'first' : ''} ${rs.length ? 'r' : ''} ${pictured(m) ? 'pic2' : ''} ${known && !known.has(m.id) ? 'in' : ''}" data-m="${m.id}">${c.kind === 'group' && !mine && first ? `<div class="name">${esc(nameOf(m.sender_id))}</div>` : ''}
       ${m.deleted_at ? `<i class="mut">${deleted}</i>` : `${m.reply_to ? `<button class="q" data-a="jump" data-v="${m.reply_to}" aria-label="Voir le message cité"><b>${esc(q ? nameOf(q.sender_id) : '')}</b><span class="cut" style="display:block">${esc(q ? brief(q) : 'Message')}</span></button>` : ''}${m.file_path && !m.locked ? media(m) : ''}${m.body ? `<span class="tx ${jumbo(m.body) ? 'jumbo' : ''}">${bodyHTML(m, c)}</span>` : m.locked ? `<i class="mut lk">${I('lock')}Message chiffré, illisible sur cet appareil</i>` : ''}`}
       <div class="h">${m.failed ? `<button class="miss" data-a="resend" data-v="${m.id}">Non envoyé, réessayer</button>` : (m.expires_at ? `<span role="img" aria-label="Message éphémère" title="Disparaît ${esc(new Date(m.expires_at).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }))}">${I('timer')}</span>` : '') + hm(m.created_at) + ' ' + st}${m.deleted_at || m.pending || m.failed ? '' : `<button class="act rep" data-a="reply" data-v="${m.id}" aria-label="Répondre à ce message" title="Répondre">${I('reply')}</button><button class="act" data-a="act" data-v="${m.id}" aria-label="Actions sur le message">${I('smile')}</button>`}</div>${rs.length ? `<span class="re">${rs.map(([e, n]) => esc(e) + (n > 1 ? ' ' + n : '')).join(' ')}</span>` : ''}</div>`;
